@@ -32,7 +32,7 @@ const until = async (what, fn, ms = 20000) => {
 const COMPASS = `
   // Playwright's pretend iPhone can say its screen is turned when it's upright. Real ones say 0.
   window.toldAngle = screen.orientation?.angle;
-  if (screen.orientation) Object.defineProperty(screen.orientation, 'angle', { configurable: true, get: () => window.angle ?? 0 });
+  if (screen.orientation) Object.defineProperty(ScreenOrientation.prototype, 'angle', { configurable: true, get: () => window.angle ?? 0 });
   window.DeviceOrientationEvent ??= class extends Event {};
   window.asked = 0;
   DeviceOrientationEvent.requestPermission = () => {
@@ -110,7 +110,7 @@ const COMPASS = `
       if (await seen('turn-on-arrow')) await page.click('#turn-on-arrow');
       await page.evaluate(() => window.face(90));
       await until('facing east: turn right', async () => (await text('turn')) === 'Turn right'
-        || `${await text('turn')}, button ${await seen('turn-on-arrow')}, asked ${await page.evaluate(() => `${window.asked}, active ${navigator.userActivation?.isActive}, has been ${navigator.userActivation?.hasBeenActive}`)}`);
+        || `${await text('turn')}, button ${await seen('turn-on-arrow')}, asked ${await page.evaluate(() => `${window.asked}, active ${navigator.userActivation?.isActive}, told ${window.toldAngle}, now ${screen.orientation?.angle}, old way ${window.orientation}, needle ${document.querySelector('#arrow').style.transform}`)}`);
       assert.ok((await page.evaluate(() => window.asked)) >= 1, 'asked to use the compass');
       await page.evaluate(() => window.face(180));
       await until('facing south: straight ahead', async () => (await text('turn')) === 'Straight ahead');
