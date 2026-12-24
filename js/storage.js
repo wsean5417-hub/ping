@@ -7,14 +7,18 @@ const isNumber = (n) => typeof n === 'number' && Number.isFinite(n);
 const cleanText = (t, max) => (typeof t === 'string' ? t.trim().slice(0, max) : '');
 
 /**
- * A spot is { lat, lng, accuracy, savedAt, floor, note }. Floor and note are
- * text the person typed, and may be empty. Returns null if it isn't a spot.
+ * A spot is { lat, lng, accuracy, savedAt, note }. The note is text the
+ * person typed, and may be empty. Returns null if it isn't a spot.
  */
 export function validSpot(s) {
   if (!s || !isNumber(s.lat) || !isNumber(s.lng)) return null;
   if (Math.abs(s.lat) > 90 || Math.abs(s.lng) > 180) return null;
   if (!isNumber(s.accuracy) || s.accuracy < 0 || !isNumber(s.savedAt)) return null;
-  return { ...s, floor: cleanText(s.floor, 20), note: cleanText(s.note, 200) };
+  // An earlier version kept the floor separately; fold it into the note.
+  const { floor, ...spot } = s;
+  const oldFloor = cleanText(floor, 20);
+  const prefix = /^\S{1,4}$/.test(oldFloor) ? `Floor ${oldFloor}` : oldFloor;
+  return { ...spot, note: cleanText([prefix, cleanText(s.note, 200)].filter(Boolean).join(', '), 200) };
 }
 
 export function loadSpot() {

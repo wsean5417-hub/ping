@@ -82,9 +82,3 @@ export function timeAgo(then, now = Date.now()) {
   }
   return `${plural(Math.floor(hours / 24), 'day')} ago`;
 }
-
-/** "3" becomes "Floor 3"; anything wordier, like "Rooftop", is left alone. */
-export const floorLabel = (floor) =>
-  (/^(-?\d{1,3}|[a-z]{1,2}-?\d{0,3})$/i.test(floor) ? `Floor ${floor.toUpperCase()}` : floor);
-
-export const goToFloor = (floor) => `Go to ${floorLabel(floor).replace(/^(Floor|Level) /i, (w) => w.toLowerCase())}`;

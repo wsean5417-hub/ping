@@ -29,7 +29,7 @@
     <button id="no-signal" class="round" hidden aria-label="No internet. Tap to learn more.">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-4M10 20v-8M15 20V8M20 20V4M3 3l18 18"/></svg>
     </button>
-    <button id="add-note" class="round" hidden aria-label="Add a floor or note">
+    <button id="add-note" class="round" hidden aria-label="Add a note">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4ZM13 7l4 4" stroke-linejoin="round"/></svg>
     </button>
     <button id="open-help" class="round" aria-label="Help">?</button>
@@ -68,7 +68,7 @@
         <p class="accuracy">Accurate to about <strong id="saved-accuracy"></strong></p>
         <p id="saved-advice"></p>
         <button id="save-again" class="big" hidden>Try again</button>
-        <button id="saved-note" class="note-button">Add a floor or note</button>
+        <button id="saved-note" class="note-button">Add a note</button>
         <button id="guide-me" class="big primary">Guide me back</button>
       </div>
     </section>
@@ -86,7 +86,7 @@
           </div>
         </div>
 
-        <div id="near" hidden role="status">You're nearly there, look around<strong id="near-floor" hidden></strong></div>
+        <div id="near" hidden role="status">You're nearly there, look around</div>
 
         <div id="guide">
           <div id="dial">
@@ -116,11 +116,8 @@
   </main>
 
   <dialog id="note-editor">
-    <h2>Floor or note</h2>
-    <label for="floor">Which floor?</label>
-    <input id="floor" type="text" maxlength="20" autocomplete="off" placeholder="For example 3, B2 or Rooftop">
-    <label for="note">Anything else to remember?</label>
-    <textarea id="note" rows="3" maxlength="200" autocomplete="off" placeholder="For example an access code or parking bay"></textarea>
+    <h2><label for="note">Note</label></h2>
+    <textarea id="note" rows="4" maxlength="200" autocomplete="off" placeholder="For example: floor 3, door code 4821, parking bay 12"></textarea>
     <p class="quiet">Stays on this phone, but anyone using it can read it.</p>
     <button id="note-save" class="big primary">Save</button>
     <button id="note-cancel" class="big">Cancel</button>
@@ -187,7 +184,7 @@
     </details>
     <details>
       <summary>Good to know</summary>
-      <p>Phones can't tell which floor you're on, so add it yourself. Ping reminds you of it when you get close.</p>
+      <p>Phones can't tell which floor you're on, so add it as a note. Ping shows it while you walk back.</p>
       <p>Use Ping for anything you need to get back to: friends, your car, your tent. It remembers the place, so it won't know if they move.</p>
       <p>Keep Ping open while you walk. It catches up when you come back to it.</p>
       <p>Your spot and note stay on this phone. The map comes from OpenStreetMap, which can see roughly which area you look at.</p>

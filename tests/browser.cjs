@@ -91,11 +91,10 @@ const until = async (what, fn, ms = 9000) => {
     await page.waitForTimeout(500);
     await shot('2-saved');
     await page.click('#saved-note');
-    await page.fill('#floor', '3');
-    await page.fill('#note', 'Door code 4821 <b>');
     await shot('2.2-note');
+    await page.fill('#note', 'Floor 3, door code 4821 <b>');
     await page.click('#note-save');
-    await until('saved screen shows the note', async () => (await text('saved-note')) === 'Floor 3 · Door code 4821 <b>');
+    await until('saved screen shows the note', async () => (await text('saved-note')) === 'Floor 3, door code 4821 <b>');
     await shot('2.4-noted');
     await ctx.setGeolocation(north(200));
     await page.click('#guide-me');
@@ -117,7 +116,7 @@ const until = async (what, fn, ms = 9000) => {
     await until('no-signal symbol appears', () => seen('no-signal'));
     await page.reload();
     await until('reopens offline with spot remembered', () => seen('distance'));
-    assert.equal(await text('spot-note'), 'Floor 3 · Door code 4821 <b>');
+    assert.equal(await text('spot-note'), 'Floor 3, door code 4821 <b>');
     assert.equal(await seen('add-note'), false);
     await turnAndroid(page, 180);
     await ctx.setGeolocation(north(150));
@@ -149,7 +148,7 @@ const until = async (what, fn, ms = 9000) => {
 
     await ctx.setGeolocation(north(5));
     await until('says nearly there', async () => (await text('near')).includes('nearly there, look around'));
-    assert.ok((await text('near')).includes('Go to floor 3'));
+    assert.ok((await text('spot-note')).includes('Floor 3'));
     await shot('7-near');
     await ctx.setGeolocation(north(60, 120));
     await until('poor GPS makes no nearly-there claim', async () =>
@@ -179,7 +178,7 @@ const until = async (what, fn, ms = 9000) => {
     await until('shows progress while saving', async () => (await text('saving-progress')).includes('65 m so far'));
     await shot('1.5-saving');
     await until('poor reading offers Try again', () => seen('save-again'), 12000);
-    assert.equal(await text('saved-note'), 'Add a floor or note'); // the old note is gone
+    assert.equal(await text('saved-note'), 'Add a note'); // the old note is gone
     await page.click('#saved-note');
     await page.fill('#note', 'Bay 12');
     await page.click('#note-save');

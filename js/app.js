@@ -1,7 +1,7 @@
 // Ties everything together: which screen is showing and what it says.
 import {
   bearingBetween, directionWord, distanceBetween, errorRange,
-  floorLabel, formatMetres, goToFloor, proximity, timeAgo, turnWords, wrap180,
+  formatMetres, proximity, timeAgo, turnWords, wrap180,
 } from './geo.js';
 import { clearSpot, loadSpot, onSpotChangedElsewhere, saveSpot } from './storage.js';
 import { takeBestReading, watchLocation } from './location.js';
@@ -92,7 +92,7 @@ async function rememberThisSpot() {
     const before = loadSpot(); // "Try again" keeps the note already written
     const spot = {
       lat: best.lat, lng: best.lng, accuracy: best.accuracy, savedAt: Date.now(),
-      floor: before?.floor ?? '', note: before?.note ?? '',
+      note: before?.note ?? '',
     };
     const stored = saveSpot(spot);
     showSaved(spot, stored);
@@ -138,11 +138,10 @@ $('guide-me').onclick = () => {
   startFinding(justSaved);
 };
 
-// ---------- Floor and note ----------
+// ---------- Note ----------
 
-function showNote({ floor, note }) {
-  const text = [floor && floorLabel(floor), note].filter(Boolean).join(' · ');
-  setText('saved-note', text || 'Add a floor or note');
+function showNote({ note: text }) {
+  setText('saved-note', text || 'Add a note');
   setText('spot-note-text', text);
   for (const id of ['saved-note', 'spot-note']) {
     if (text) $(id).setAttribute('aria-label', `${text}. Tap to change.`);
@@ -150,20 +149,16 @@ function showNote({ floor, note }) {
   }
   $('spot-note').hidden = !text;
   $('add-note').hidden = Boolean(text) || !finding;
-  setText('near-floor', floor ? goToFloor(floor) : '');
-  $('near-floor').hidden = !floor;
 }
 
 const currentSpot = () => finding?.spot ?? justSaved;
 
 function editNote() {
-  $('floor').value = currentSpot().floor;
   $('note').value = currentSpot().note;
   $('note-editor').showModal();
 }
 function saveNote() {
   const spot = currentSpot();
-  spot.floor = $('floor').value.trim();
   spot.note = $('note').value.trim();
   $('note-editor').close();
   showNote(spot);
@@ -174,7 +169,6 @@ function saveNote() {
 for (const id of ['saved-note', 'spot-note', 'add-note']) $(id).onclick = editNote;
 $('note-save').onclick = saveNote;
 $('note-cancel').onclick = () => $('note-editor').close();
-$('floor').onkeydown = (e) => { if (e.key === 'Enter') $('note').focus(); };
 
 // ---------- Finding the way back ----------
 // startFinding() accepts any spot (see validSpot in storage.js). A spot sent by
