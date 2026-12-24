@@ -2,7 +2,7 @@
 
 Passes scrambled positions between phones in the same share. It can't read
 them, keeps only each person's latest one, and deletes everything when sharing
-stops or its time is up (4 hours at most). The app doesn't use it yet.
+stops or its time is up (4 hours at most).
 
 ## Put it online (Cloudflare, free plan)
 

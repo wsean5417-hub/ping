@@ -11,6 +11,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const SECOND_LOOK_MS = 2500;
 const numberOrNull = (n) => (Number.isFinite(n) ? n : null);
 
+let latest = null; // the newest reading anywhere in Ping
+
 function blockedReason() {
   if (!window.isSecureContext) return 'insecure';
   if (!('geolocation' in navigator)) return 'unsupported';
@@ -20,8 +22,10 @@ function blockedReason() {
 /**
  * Follow the phone's position until the returned stop() is called.
  * Restarts itself if readings dry up, which phones do after a screen lock.
+ * startWithLatest: begin with a recent reading if there is one. A phone that
+ * isn't moving can take a while to give another.
  */
-export function watchLocation({ onReading, onProblem }) {
+export function watchLocation({ onReading, onProblem, startWithLatest = false }) {
   const blocked = blockedReason();
   if (blocked) {
     onProblem(blocked);
@@ -33,6 +37,7 @@ export function watchLocation({ onReading, onProblem }) {
   let denied = false;
   let newest = -Infinity; // the phone's own time for the newest reading
   let first = true;
+  let stopped = false;
 
   const start = () => {
     if (watchId !== null) navigator.geolocation.clearWatch(watchId);
@@ -48,7 +53,7 @@ export function watchLocation({ onReading, onProblem }) {
         const age = Date.now() - timestamp;
         const isOld = first && age > FIRST_OLD_MS && age < DAY_MS;
         first = false;
-        onReading({
+        latest = {
           lat: coords.latitude,
           lng: coords.longitude,
           accuracy: coords.accuracy,
@@ -56,7 +61,8 @@ export function watchLocation({ onReading, onProblem }) {
           fixedAt: timestamp,
           course: numberOrNull(coords.heading),
           speed: numberOrNull(coords.speed),
-        });
+        };
+        onReading(latest);
       },
       (error) => {
         denied = error.code === error.PERMISSION_DENIED;
@@ -78,8 +84,13 @@ export function watchLocation({ onReading, onProblem }) {
 
   document.addEventListener('visibilitychange', onVisible);
   start();
+  if (startWithLatest && latest && Date.now() - latest.at < FIRST_OLD_MS) {
+    const recent = latest;
+    queueMicrotask(() => { if (newest === -Infinity && !stopped) onReading(recent); });
+  }
 
   return () => {
+    stopped = true;
     clearInterval(timer);
     document.removeEventListener('visibilitychange', onVisible);
     navigator.geolocation.clearWatch(watchId);

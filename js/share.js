@@ -2,13 +2,14 @@
 //
 // LINK  .../ping/#spot=1,<lat>,<lng>,<accuracy>,<time>,<message>
 // Everything after # stays on the phones: browsers never send it to a website.
-// Live sharing can add its own word later (#live=...). Copies of Ping that
-// don't know a word say so, instead of guessing.
+// Live shares use #live=... instead: see live.js. Copies of Ping that don't
+// know a word say so, instead of guessing.
 //
 // CODE  six digits, such as 482 915. The world is divided into squares about
 // 10 m wide, numbered in repeating blocks of 1000 x 1000 (about 10 km). The
 // code is a square's place in its block, and the other phone picks the block
 // nearest to itself. So the two phones must be within about 4 km.
+import { LIVE_SERVICE } from './live.js';
 import { validSpot } from './storage.js';
 
 export const CODE_RANGE_M = 4000;
@@ -63,14 +64,19 @@ export function makeLink(spot, page) {
 /**
  * Reads the part of the address from # on. Anyone can write a link, so nothing
  * in it is trusted. Returns null (not a shared link), { problem: 'broken' },
- * { problem: 'unknown' } (made by a newer Ping) or { spot }.
+ * { problem: 'unknown' } (made by a newer Ping), { spot } or { live }.
  */
-export function readLink(hash, now = Date.now()) {
+export function readLink(hash, now = Date.now(), liveWorks = Boolean(LIVE_SERVICE)) {
   const match = /^#([a-z]+)=(.*)$/s.exec(hash);
   if (!match) return null;
   const [, word, rest] = match;
   const [version, ...parts] = rest.split(',');
-  if (word !== 'spot' || (/^\d+$/.test(version) && version !== '1')) return { problem: 'unknown' };
+  if (!(word === 'spot' || (word === 'live' && liveWorks)) || (/^\d+$/.test(version) && version !== '1')) return { problem: 'unknown' };
+  if (word === 'live') {
+    const [room, key] = parts;
+    const ok = version === '1' && [room, key].every((t) => /^[A-Za-z0-9_-]{22}$/.test(t ?? ''));
+    return ok ? { live: { room, key } } : { problem: 'broken' };
+  }
   const [lat, lng, accuracy, time, note = ''] = parts;
   const decimal = /^-?\d{1,3}(\.\d{1,8})?$/;
   if (version !== '1' || !decimal.test(lat) || !decimal.test(lng) ||

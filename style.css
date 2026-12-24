@@ -85,7 +85,10 @@ header { display: flex; align-items: center; gap: 10px; padding: 12px 0; positio
   box-shadow: var(--shadow);
 }
 .round svg { width: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
-#send-from-map.round { display: flex; align-items: center; justify-content: center; gap: 6px; width: auto; padding: 0 14px; border-radius: 24px; font-size: min(1rem, 22px); }
+#live-pill { background: #c62232; color: #fff; }
+#live-pill i { width: 10px; height: 10px; border-radius: 50%; background: #fff; animation: blink 2s infinite; }
+@keyframes blink { 50% { opacity: .35; } }
+#send-from-map.round, #live-pill.round { display: flex; align-items: center; justify-content: center; gap: 6px; width: auto; padding: 0 14px; border-radius: 24px; font-size: min(1rem, 22px); }
 #send-from-map svg { width: 20px; }
 #no-signal { background: var(--warn); color: var(--warn-ink); }
 
@@ -177,6 +180,7 @@ section > * { pointer-events: auto; }
 @keyframes spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) {
   .spinner { animation-duration: 4s; }
+  #live-pill i { animation: none; }
   .orb::before { animation: none; opacity: 0; }
   button { transition: none; }
 }
@@ -313,7 +317,7 @@ section > * { pointer-events: auto; }
 #spot-note { min-height: 44px; padding: 10px 12px; font-size: 1rem; border-radius: 14px; }
 /* Long notes show two lines; tapping opens the whole thing. */
 #spot-note span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-textarea, input {
+textarea, input:not([type="radio"]) {
   width: 100%; font: inherit; color: inherit; background: var(--paper);
   border: 2px solid var(--soft); border-radius: 14px; padding: 12px; resize: none;
 }
@@ -331,6 +335,16 @@ textarea, input {
 .code { width: 100%; border-top: 1px solid var(--quiet-bg); padding-top: 12px; }
 .code strong { display: block; font-size: 2.6rem; font-weight: 750; line-height: 1.15; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
 .said { font-size: 1.2rem; font-weight: 650; overflow-wrap: anywhere; }
+
+/* ---------- Live sharing ---------- */
+#live-minutes { width: 100%; border: 0; margin: 0; padding: 0; display: flex; gap: 8px; }
+#live-minutes legend { padding: 0; margin: 0 auto 6px; }
+#live-minutes label { flex: 1; position: relative; }
+#live-minutes input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+#live-minutes span { display: grid; place-items: center; min-height: 48px; padding: 4px; border-radius: 16px; background: var(--quiet-bg); font-weight: 650; font-size: min(1rem, 5vw); }
+#live-minutes :checked + span { background: var(--ink); color: var(--card-bg); }
+#live-minutes :focus-visible + span { outline: 3px solid #2f7de1; outline-offset: 3px; }
+button:disabled { opacity: .5; }
 
 /* ---------- Unusual shapes ---------- */
 @media (max-height: 600px) and (orientation: portrait) {

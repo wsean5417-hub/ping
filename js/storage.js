@@ -119,3 +119,28 @@ export function onSpotChangedElsewhere(callback) {
     if (e.key === FRIEND_KEY) callback('friend', loadFriendSpot());
   });
 }
+
+// A live share in progress: see js/meetup.js. Kept so it carries on if Ping is
+// closed and opened again before its time is up.
+const LIVE_KEY = 'ping.live.v1';
+const isCode = (t, length) => typeof t === 'string' && t.length === length && /^[A-Za-z0-9_-]+$/.test(t);
+
+export function loadLive() {
+  try {
+    const s = JSON.parse(localStorage.getItem(LIVE_KEY));
+    if (s && isCode(s.room, 22) && isCode(s.key, 22) && (!s.token || isCode(s.token, 32)) &&
+        isNumber(s.endsAt) && (s.endsAt === 0 || s.endsAt > Date.now())) return { ...s, note: cleanText(s.note, 100) };
+  } catch { /* unreadable, same as none */ }
+  clearLive();
+  return null;
+}
+export function saveLive(session) {
+  try {
+    localStorage.setItem(LIVE_KEY, JSON.stringify(session));
+  } catch { /* it still works until Ping is closed */ }
+}
+export function clearLive() {
+  try {
+    localStorage.removeItem(LIVE_KEY);
+  } catch { /* nothing stored */ }
+}

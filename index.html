@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <!-- Only Ping's own files, plus map data from OpenFreeMap, may load here. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://tiles.openfreemap.org; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://tiles.openfreemap.org wss://ping-live.wsean5417.workers.dev; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Ping</title>
   <meta name="description" content="Find your way back to a spot, or to a friend.">
@@ -37,9 +37,10 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4ZM13 7l4 4" stroke-linejoin="round"/></svg>
     </button>
     <button id="open-help" class="round" aria-label="Help">?</button>
-    <button id="send-from-map" class="round" hidden aria-label="Send my location">
+    <button id="live-pill" class="round" hidden aria-label="You're sharing live. Tap to change."><i aria-hidden="true"></i>Live</button>
+    <button id="send-from-map" class="round" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3L3 10.5l7 3 3 7L21 3ZM10 13.5L21 3" stroke-linejoin="round"/></svg>
-      Send
+      <span id="send-label">Send</span>
     </button>
   </header>
 
@@ -107,7 +108,40 @@
           <strong id="share-code"></strong>
           <p class="quiet">They open Ping and tap <b>Enter a code</b>. Works within 4 km. Doesn't include your message.</p>
         </div>
+        <button id="share-live" class="wide" hidden>Share live instead</button>
         <button id="share-done" class="wide">Done</button>
+      </div>
+    </section>
+
+    <!-- Live sharing: setting it up -->
+    <section data-screen="live-setup" hidden>
+      <div class="sheet">
+        <h1 tabindex="-1">Share live</h1>
+        <p>Your friend's arrow follows you as you move. It only updates while Ping is open on your screen.</p>
+        <input id="live-note" type="text" maxlength="100" autocomplete="off" aria-label="Add a message" placeholder="Message, e.g. red coat">
+        <fieldset id="live-minutes">
+          <legend>Share for</legend>
+          <label><input type="radio" name="minutes" value="15"><span>15 min</span></label>
+          <label><input type="radio" name="minutes" value="60" checked><span>1 hour</span></label>
+          <label><input type="radio" name="minutes" value="240"><span>4 hours</span></label>
+        </fieldset>
+        <button id="live-start" class="big primary">Start sharing</button>
+        <button id="live-cancel" class="wide">Cancel</button>
+      </div>
+    </section>
+
+    <!-- Live sharing: it's on -->
+    <section data-screen="live" hidden>
+      <div class="sheet">
+        <h1 id="live-title" tabindex="-1">You're sharing live</h1>
+        <p id="live-about" role="status"></p>
+        <button id="live-friend" class="big primary" hidden>Guide me to my friend</button>
+        <button id="live-link" class="big primary">Send link</button>
+        <p id="live-warning" class="quiet">Keep Ping open on your screen. Anyone with the link can follow you until you stop.</p>
+        <div class="row pair">
+          <button id="live-stop">Stop sharing</button>
+          <button id="live-close">Keep sharing</button>
+        </div>
       </div>
     </section>
 
@@ -182,6 +216,13 @@
     <button id="code-cancel" class="big">Cancel</button>
   </dialog>
 
+  <dialog id="share-back" aria-labelledby="share-back-title">
+    <h2 id="share-back-title">Share your location back?</h2>
+    <p id="share-back-text"></p>
+    <button id="share-back-yes" class="big primary">Share back</button>
+    <button id="share-back-no" class="big">Not now</button>
+  </dialog>
+
   <dialog id="confirm-back" aria-labelledby="confirm-title">
     <h2 id="confirm-title">Are you back?</h2>
     <p id="confirm-text">This clears your spot and note. You can bring them back for the next 24 hours.</p>
@@ -237,6 +278,13 @@
       <p><b>No internet?</b> Read out the 6-number code. It works if you're both within about 4 km and your friend has opened Ping before.</p>
       <p>It shows where you were when you sent it. If you move, send it again.</p>
       <p>Anyone with the link can see that place, and you can't take it back. The note on your own saved spot is never sent. A link you're sent can stay in your browser's history.</p>
+    </details>
+    <details id="help-live" hidden>
+      <summary>Sharing live</summary>
+      <p>Tap <b>Send my location</b>, then <b>Share live instead</b>. Your friend's arrow follows you until you stop or the time runs out. They can tap <b>Share back</b> so you can find each other.</p>
+      <p>Phones only let Ping see where you are while it's open on your screen. If you lock your phone or switch apps, your friend sees where you were last.</p>
+      <p>Tap the red <b>Live</b> button at any time to stop.</p>
+      <p>Your location is scrambled before it leaves your phone, and only people with the link can read it. The service that passes it on can't. It keeps only your latest position, and deletes it when sharing ends.</p>
     </details>
     <details id="help-offline">
       <summary>Using Ping without signal</summary>

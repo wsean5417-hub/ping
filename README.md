@@ -30,6 +30,8 @@ in `ping-places-v1` in both `sw.js` and `js/places.js`).
 | `js/geo.js` | Distance, direction and wording |
 | `js/storage.js` | Remembering your spot and a friend's |
 | `js/share.js` | Making and reading links and codes |
+| `js/live.js` | Live sharing: scrambling positions and the connection |
+| `js/meetup.js` | Live sharing: who is sharing, when to send, when it ends |
 | `js/map.js` | The map, its pins and what it follows |
 | `js/mapstyle.js` | The map's colours and lettering, day and night |
 | `js/tiles.js` | Fetching map data and keeping it for use without signal |
@@ -46,17 +48,18 @@ the link holds the spot after its `#`, which browsers never send anywhere, and
 the code says which 10 m square someone is in, so it only makes sense to a
 phone within about 4 km. A friend's spot is stored apart from your own.
 
-### Adding live sharing later
+### Live sharing
 
-It needs a small online service to pass positions between phones. The app is
-ready for it: give live links their own word (`#live=...`) in `readLink()`,
-call `startFinding(spot, 'friend')`, then replace `finding.spot` as positions
-arrive and call `requestDraw()`. In `js/map.js`, `show()` re-centres whenever
-it gets a new spot object, so that needs relaxing for a moving one.
+`js/live.js` and `js/meetup.js` talk to a small service in `server/`, whose
+address is `LIVE_SERVICE` in `js/live.js`. The same address must be listed after
+`connect-src` at the top of `index.html`. Empty `LIVE_SERVICE` to turn live
+sharing off. A live link is `#live=1,<room>,<key>`. The key is never sent to the
+service, so it can't read positions. It only works while Ping is open on screen.
 
 ## Tests
 
-`npm test` (needs Node 20+ and Playwright). A real phone outdoors is still the
+`npm test` (needs Node 20+ and Playwright), and `node tests/live.cjs` for live
+sharing (`REAL=1` tests the online service). A real phone outdoors is still the
 only true test of GPS and compass.
 
 ## Credits

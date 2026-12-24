@@ -108,13 +108,33 @@ test('links carry a spot safely', async () => {
   assert.deepEqual(readLink(new URL(url).hash, now).spot, { ...spot, accuracy: 5, via: 'link' });
   assert.equal(readLink('', now), null);
   assert.equal(readLink('#top', now), null);
-  assert.equal(readLink('#live=1,abc', now).problem, 'unknown');
+  assert.equal(readLink('#party=1,abc', now).problem, 'unknown');
   assert.equal(readLink('#spot=2,abc', now).problem, 'unknown');
   for (const bad of ['1', '1,51.5', '1,99,0,5,abc', '1,51.5,200,5,abc', '1,x,0,5,abc', '1,51.5,0,-5,abc', '1,51.5,0,5,abc,%E0%A4%A', '']) {
     assert.equal(readLink(`#spot=${bad}`, now).problem, 'broken', bad);
   }
   assert.equal(readLink('#spot=1,51.5,0,5,zzzzzzz', now).spot.savedAt, now, 'never from the future');
   assert.equal(readLink(`#spot=1,51.5,0,5,abc,${'x'.repeat(5000)}`, now).spot.note.length, 200);
+});
+
+test('live links and scrambled positions', async () => {
+  const { newShare, liveLink, scramble, unscramble } = await import('../js/live.js');
+  const { readLink } = await import('../js/share.js');
+  const share = await newShare(60, '🎪'.repeat(100));
+  const { hash } = new URL(liveLink(share, 'https://example.org/ping/'));
+  assert.deepEqual(readLink(hash, 0, true), { live: { room: share.room, key: share.key } });
+  assert.ok(!hash.includes(share.token), 'the link cannot be used to pose as the owner');
+  assert.equal(readLink('#live=1,abc', 0, true).problem, 'broken');
+  assert.equal(readLink(hash, 0, false).problem, 'unknown');
+  const here = { lat: 51.512345, lng: -0.123456, accuracy: 4.2 };
+  const data = await scramble(share, 'me', here, share.note);
+  assert.ok(data.length < 600, 'short enough for the service');
+  const spot = await unscramble(share, 'me', data, 5);
+  assert.deepEqual([spot.lat, spot.lng, spot.accuracy, spot.savedAt], [51.51235, -0.12346, 5, 5]);
+  assert.equal(await unscramble(share, 'someone else', data, 5), null);
+  const other = await newShare(60, '');
+  assert.equal(await unscramble({ ...share, key: other.key }, 'me', data, 5), null);
+  assert.equal(await unscramble(share, 'me', 'x'.repeat(80), 5), null);
 });
 
 test('text keeps emoji but loses invisible tricks', async () => {

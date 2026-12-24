@@ -394,9 +394,9 @@ const until = async (what, fn, ms = 9000) => {
     await page.click('#go-home');
     await until('switches on the way to the main screen', async () => (await page.evaluate(() => !window.sameVisit)) && (await seen('to-my-spot')));
     // A link from a newer version is kept until the update has arrived.
-    await page.evaluate(() => { location.hash = '#live=1,abc'; });
+    await page.evaluate(() => { location.hash = '#party=1,abc'; });
     await until('newer link explained', async () => (await text('message-title')).includes('newer Ping'));
-    assert.equal(await page.evaluate(() => location.hash), '#live=1,abc');
+    assert.equal(await page.evaluate(() => location.hash), '#party=1,abc');
     await page.click('#message-ok');
     await until('then cleared', async () => (await page.evaluate(() => location.hash)) === '');
     assert.ok(state.tiles > 0);
@@ -486,7 +486,7 @@ const until = async (what, fn, ms = 9000) => {
     await until('guides by code', async () => /^2[45]\d m$/.test(await b.text('distance')) && (await b.text('saved-ago')).startsWith('Code entered'));
     await b.ctx.setOffline(false);
     b.state.down = false;
-    await b.page.goto(`${url}#live=1,abc`);
+    await b.page.goto(`${url}#party=1,abc`);
     await until('unknown links are explained', async () => (await b.text('message-title')).includes('newer Ping'));
     await b.page.click('#message-ok');
     await b.page.goto(`${url}#spot=1,51.5`);

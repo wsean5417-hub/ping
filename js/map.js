@@ -105,6 +105,7 @@ export function createMap(container, onMoved = () => {}) {
   let spot = null;
   let here = null;
   let userMoved = false;
+  let newTarget = true; // guiding to somewhere different, not a friend moving
   let resizing = false;
   let covered = { top: 0, left: 0 }; // how much of each edge the card hides
 
@@ -169,7 +170,8 @@ export function createMap(container, onMoved = () => {}) {
 
   return neverFail({
     show(nextSpot, nextHere) {
-      const spotChanged = nextSpot !== spot;
+      const spotChanged = newTarget;
+      newTarget = false;
       const hereAppeared = !here && nextHere;
       spot = nextSpot;
       here = nextHere;
@@ -198,6 +200,8 @@ export function createMap(container, onMoved = () => {}) {
       setMoved(false);
       fit();
     },
+    /** The next show() is for a different place: frame it afresh. */
+    startOver() { newTarget = true; },
     setSpotLabel(label) { spotPin.setLabel(label); },
     /** Tell the map how much of its top or left edge the card hides. */
     setCovered(next) {
