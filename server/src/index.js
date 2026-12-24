@@ -22,12 +22,14 @@ const MAX_MINUTES = 240;
 const MAX_PHONES = 12; // in one room, besides its owner
 const MAX_SOCKETS = 40; // connected to one room, including any still joining
 const MAX_SHARERS = 6;
-const MAX_MESSAGE = 700; // characters
+const MAX_DATA = 900; // characters in a scrambled position
+const MAX_MESSAGE = MAX_DATA + 100;
 const MIN_GAP_MS = 900; // between positions from one phone
 const JOIN_WITHIN_MS = 10000;
+const SILENT_MS = 150000; // phones say 'ping' every 20 s, less often in the background
 
 // Why a connection was closed. Phones show their own words for these.
-const CLOSE = { bad: 4400, notFound: 4404, full: 4409, tooMany: 4429, ended: 4410, replaced: 4412 };
+const CLOSE = { bad: 4400, notFound: 4404, full: 4409, tooMany: 4429, ended: 4410, replaced: 4412, tryAgain: 4408 };
 
 const ROOM = /^\/v1\/room\/([A-Za-z0-9_-]{22})$/;
 const SECRET = /^[A-Za-z0-9_-]{22,64}$/;
@@ -35,7 +37,7 @@ const SECRET = /^[A-Za-z0-9_-]{22,64}$/;
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
-    if (pathname === '/') return new Response('Ping live sharing is running. Version 2.');
+    if (pathname === '/') return new Response('Ping live sharing is running. Version 3.');
     const room = ROOM.exec(pathname)?.[1];
     if (!room) return new Response('Not found', { status: 404 });
     // Stops other websites using this service. Not a lock: the room id is.
@@ -80,7 +82,7 @@ export class Room extends DurableObject {
     const now = Date.now();
     for (const socket of this.ctx.getWebSockets()) {
       const { since } = socket.deserializeAttachment() ?? {};
-      if (since && now - since > JOIN_WITHIN_MS) close(socket, CLOSE.bad);
+      if (since && now - since > JOIN_WITHIN_MS) close(socket, CLOSE.tryAgain);
     }
     const { 0: phone, 1: socket } = new WebSocketPair();
     this.ctx.acceptWebSocket(socket);
@@ -122,14 +124,19 @@ export class Room extends DurableObject {
       await this.ctx.storage.setAlarm(room.endsAt);
     }
     const people = await this.people();
-    if (id && !people.has(id)) {
+    if (id && id !== name && !people.has(id)) {
       const sharing = new Set([...people.keys(), ...this.sockets().map(([, a]) => a.id).filter(Boolean)]);
       sharing.delete(id);
       if (sharing.size >= MAX_SHARERS) return close(socket, CLOSE.full);
     }
     const known = id !== null && (id === name || people.has(id));
-    const others = this.sockets().filter(([, a]) => !a.owner && !(id && a.id === id));
-    if (!known && others.length >= MAX_PHONES) return close(socket, CLOSE.full);
+    if (!known) {
+      const others = this.sockets().filter(([, a]) => !a.owner && !(id && a.id === id));
+      // Phones that lost signal leave dead connections. Clear those out first.
+      const dead = others.filter(([other, a]) => !a.id && now - this.lastHeard(other, a) > SILENT_MS);
+      if (others.length - dead.length >= MAX_PHONES) return close(socket, CLOSE.full);
+      if (others.length >= MAX_PHONES) for (const [other] of dead) close(other, CLOSE.tryAgain);
+    }
     // One connection each: a phone that lost signal leaves a dead one behind.
     for (const [older, a] of this.sockets()) {
       if (!id || a.id !== id) continue;
@@ -138,12 +145,12 @@ export class Room extends DurableObject {
     }
     // Reconnecting: carry on from this person's last position.
     const last = id ? people.get(id) : null;
-    socket.serializeAttachment({ id, owner: id === name, data: last?.data ?? null, at: last?.at ?? 0 });
+    socket.serializeAttachment({ id, owner: id === name, data: last?.data ?? null, at: last?.at ?? 0, joined: now });
     say(socket, { t: 'joined', you: id, endsAt: room.endsAt, now, people: [...people.values()] });
   }
 
   position(socket, me, data) {
-    if (typeof data !== 'string' || !/^[A-Za-z0-9_-]{16,600}$/.test(data)) return close(socket, CLOSE.bad);
+    if (typeof data !== 'string' || data.length > MAX_DATA || !/^[A-Za-z0-9_-]{16,}$/.test(data)) return close(socket, CLOSE.bad);
     const now = Date.now();
     if (now - me.at < MIN_GAP_MS) return; // too soon; another will follow
     socket.serializeAttachment({ ...me, data, at: now });
@@ -180,6 +187,10 @@ export class Room extends DurableObject {
     await this.ctx.storage.deleteAll();
     this.tell({ t: 'ended' });
     for (const socket of this.ctx.getWebSockets()) close(socket, CLOSE.ended);
+  }
+
+  lastHeard(socket, { joined = 0 }) {
+    return Math.max(joined, this.ctx.getWebSocketAutoResponseTimestamp(socket)?.getTime() ?? 0);
   }
 
   sockets() {

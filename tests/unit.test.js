@@ -118,7 +118,7 @@ test('links carry a spot safely', async () => {
 });
 
 test('live links and scrambled positions', async () => {
-  const { newShare, liveLink, scramble, unscramble } = await import('../js/live.js');
+  const { newShare, liveLink, shortMeetNote, scramble, unscramble } = await import('../js/live.js');
   const { readLink } = await import('../js/share.js');
   const share = await newShare(60, '🎪'.repeat(100));
   const { hash } = new URL(liveLink(share, 'https://example.org/ping/'));
@@ -127,20 +127,20 @@ test('live links and scrambled positions', async () => {
   assert.equal(readLink('#live=1,abc', 0, true).problem, 'broken');
   assert.equal(readLink(hash, 0, false).problem, 'unknown');
   const here = { lat: 51.512345, lng: -0.123456, accuracy: 4.2 };
-  const extras = { note: share.note, name: 'Ann "A"', age: 90, meet: { lat: -51.512341, lng: -170.123456 }, meetSetAt: 7 };
+  const extras = { note: share.note, name: 'Ann "A"', age: 90, meet: { lat: -51.512341, lng: -170.123456, note: 'Gate "B"' }, meetSetAt: 7, meetBy: 'Bo' };
   const data = await scramble(share, 'me', here, extras);
   assert.ok(data.length < 600, 'short enough for the service');
   const spot = await unscramble(share, 'me', data, 100000);
   assert.deepEqual([spot.lat, spot.lng, spot.accuracy, spot.savedAt], [51.51235, -0.12346, 5, 10000]);
-  assert.deepEqual([spot.name, spot.meet.lat, spot.meet.lng, spot.meetSetAt], ['Ann "A"', -51.51234, -170.12346, 7]);
+  assert.deepEqual([spot.name, spot.meet.lat, spot.meet.lng, spot.meet.note, spot.meetSetAt, spot.meetBy], ['Ann "A"', -51.51234, -170.12346, 'Gate "B"', 7, 'Bo']);
   const removed = await unscramble(share, 'me', await scramble(share, 'me', here, { meetSetAt: 8 }), 5);
   assert.deepEqual([removed.meet, removed.meetSetAt], [null, 8]);
   const plain = await unscramble(share, 'me', await scramble(share, 'me', here), 5);
   assert.deepEqual([plain.name, plain.meet, plain.meetSetAt, plain.note, plain.savedAt], ['', null, 0, '', 5]);
   // The longest anyone could type must still fit.
   const long = await newShare(60, '"語'.repeat(50), '"語'.repeat(10));
-  const most = { note: long.note, name: long.name, age: 86400, meet: { lat: -51.51234, lng: -170.12346 }, meetSetAt: Date.now() };
-  assert.ok((await scramble(long, 'me', { lat: -51.51234, lng: -170.12346, accuracy: 100000 }, most)).length <= 600);
+  const most = { note: long.note, name: long.name, age: 86400, meet: { lat: -51.51234, lng: -170.12346, note: shortMeetNote('"語'.repeat(30)) }, meetSetAt: Date.now(), meetBy: long.name };
+  assert.ok((await scramble(long, 'me', { lat: -51.51234, lng: -170.12346, accuracy: 100000 }, most)).length <= 900); // MAX_DATA in server/src/index.js
   assert.equal(await unscramble(share, 'someone else', data, 5), null);
   const other = await newShare(60, '');
   assert.equal(await unscramble({ ...share, key: other.key }, 'me', data, 5), null);

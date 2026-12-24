@@ -16,6 +16,7 @@ const SILENT_MS = 45000;
 // The service only passes on short messages.
 const MAX_NOTE_BYTES = 240;
 const MAX_NAME_BYTES = 60;
+const MAX_MEET_NOTE_BYTES = 150;
 const DAY_S = 24 * 60 * 60;
 
 const toText = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
@@ -34,6 +35,7 @@ export async function newShare(minutes, note, name = '') {
 export const newToken = () => randomText(24);
 export const liveLink = ({ room, key }, page) => `${page}#live=1,${room},${key}`;
 
+export const shortMeetNote = (note) => shorten(note, 60, MAX_MEET_NOTE_BYTES);
 export const shortName = (name) => shorten(name, 20, MAX_NAME_BYTES);
 function shorten(words, letters, bytes) {
   let text = cleanText(words, letters);
@@ -47,22 +49,22 @@ const label = (room, id) => utf8(`ping-live-1|${room}|${id}`);
 
 /**
  * What's sent: where I am, my message and name, how many seconds old that is,
- * and the newest meeting point I know of. meetSetAt is when it was chosen, by
+ * and the newest meeting point I know of, with who chose it. meetSetAt is when it was chosen, by
  * the service's clock: 0 if never, and with no meet if it was removed.
  */
-export async function scramble(session, id, { lat, lng, accuracy }, { note = '', name = '', age = 0, meet = null, meetSetAt = 0 } = {}) {
+export async function scramble(session, id, { lat, lng, accuracy }, { note = '', name = '', age = 0, meet = null, meetSetAt = 0, meetBy = '' } = {}) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const short = (n) => Number(n.toFixed(5));
   const text = JSON.stringify([
     short(lat), short(lng), Math.ceil(accuracy), note, name, Math.round(age), 
-    meetSetAt ? [meet && short(meet.lat), meet && short(meet.lng), meetSetAt] : null,
+    meetSetAt ? [meet && short(meet.lat), meet && short(meet.lng), meetSetAt, meet?.note ?? '', meetBy] : null,
   ]);
   const hidden = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv, additionalData: label(session.room, id) }, await readKey(session.key), utf8(text));
   return toText(new Uint8Array([...iv, ...new Uint8Array(hidden)]));
 }
 
-/** Returns a spot, also with { name, meet, meetSetAt }, or null if it wasn't scrambled with this key by this person. */
+/** Returns a spot, also with { name, meet, meetSetAt, meetBy }, or null if it wasn't scrambled with this key by this person. */
 export async function unscramble(session, id, data, savedAt) {
   try {
     const bytes = toBytes(data);
@@ -74,8 +76,9 @@ export async function unscramble(session, id, data, savedAt) {
     const place = Array.isArray(meet) ? meet : [];
     return validSpot({
       lat, lng, accuracy, note, savedAt: savedAt - seconds * 1000, name: cleanText(name, 20),
-      meet: validSpot({ lat: place[0], lng: place[1], accuracy: MEET_ACCURACY_M, savedAt }),
+      meet: validSpot({ lat: place[0], lng: place[1], accuracy: MEET_ACCURACY_M, savedAt, note: cleanText(place[3], 60) }),
       meetSetAt: Number.isSafeInteger(place[2]) && place[2] > 0 ? place[2] : 0,
+      meetBy: cleanText(place[4], 20),
     });
   } catch {
     return null;
@@ -85,7 +88,7 @@ export async function unscramble(session, id, data, savedAt) {
 /**
  * Stays connected to a share until close() is called or it ends, reconnecting
  * after lost signal. session.token: also share; without it, only watch.
- *   onStatus(connected)   onJoined(endsAt)
+ *   onStatus(connected)   onJoined(endsAt, ids of everyone sharing)
  *   onPerson(id, owner, spot, isNew)   isNew: sent just now, not before we joined
  *   onLeft(id)            onEnd('ended' | 'full' | 'failed' | 'replaced')
  *   isAllowed()           false if we should no longer connect
@@ -98,7 +101,7 @@ export function connect(session, { onStatus, onJoined, onPerson, onLeft, onEnd, 
   let tries = 0;
   let retryTimer;
   let heardAt = 0;
-  let clockGap = 0; // our clock minus the service's
+  let clockGap = null; // our clock minus the service's, once we know
   let queue = Promise.resolve(); // handles messages one at a time, in order
 
   function open() {
@@ -127,7 +130,8 @@ export function connect(session, { onStatus, onJoined, onPerson, onLeft, onEnd, 
         else if (code === 4412) finish('replaced');
         // Once we've been let in, a full room is only full for now.
         else if (code === 4409 && !(session.started && (!session.token || session.shared))) finish('full');
-        else if (code === 4400) finish('failed');
+        else if (code === 4400 && !session.started) finish('failed');
+        else if (code === 4400) { tries = Math.max(tries, 4); retry(); } // slowly
         else retry();
       });
     };
@@ -172,7 +176,7 @@ export function connect(session, { onStatus, onJoined, onPerson, onLeft, onEnd, 
       tries = 0;
       joined = true;
       session.started = true;
-      onJoined(message.endsAt + clockGap);
+      onJoined(message.endsAt + clockGap, message.people.map((p) => p.id));
       onStatus(true);
       for (const p of message.people) await person(p, false);
     } else if (message.t === 'pos') await person(message, true);
@@ -196,8 +200,12 @@ export function connect(session, { onStatus, onJoined, onPerson, onLeft, onEnd, 
   open();
 
   return {
-    /** The time by the service's clock, which everyone shares. */
-    now: () => Math.round(Date.now() - clockGap),
+    /** The time by the service's clock, which everyone shares. Null if we don't know yet. */
+    now: () => (clockGap === null ? null : Math.round(Date.now() - clockGap)),
+    /** What the service calls us, if we're sharing. */
+    get id() { return me; },
+    /** Says stop straight away, if connected. stops.js makes sure of it. */
+    sayStop() { if (joined && me) socket.send(JSON.stringify({ t: 'stop' })); },
     /** Returns true if it was sent. */
     async send(reading, extras) {
       if (!joined || !me) return false;

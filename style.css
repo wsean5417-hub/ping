@@ -41,6 +41,7 @@ body {
     max(4px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
 }
 h1, h2, h3, p { margin: 0; text-wrap: balance; }
+h1, h2, dialog p, .sheet p { max-width: 100%; overflow-wrap: anywhere; }
 h1 { font-size: 1.8rem; line-height: 1.15; font-weight: 700; letter-spacing: -.02em; }
 h2 { font-size: 1.5rem; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; }
 h3 { font-size: 1rem; }
@@ -355,6 +356,14 @@ button:disabled { opacity: .5; }
 #live-people li { margin: 0; overflow-wrap: anywhere; }
 #live-people button { width: 100%; background: var(--accent); color: var(--accent-ink); }
 
+/* Hidden with opacity, not display, so screen readers notice new words. */
+#banner {
+  position: fixed; z-index: 6; left: 50%; transform: translateX(-50%); bottom: calc(max(4px, env(safe-area-inset-bottom)) + 160px);
+  width: max-content; max-width: min(100vw - 40px, 420px); padding: 10px 22px; white-space: pre-line; overflow-wrap: anywhere;
+  background: var(--done); color: #fff; border-radius: 24px; box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: opacity .3s;
+}
+#banner.showing { opacity: 1; pointer-events: auto; }
+
 /* Choosing a meeting point */
 #pick-map { position: fixed; inset: 0; z-index: 0; background: #e8eaed; font: inherit; pointer-events: auto; }
 #pick-pin { position: fixed; left: 50%; top: 50%; z-index: 1; pointer-events: none; }
@@ -365,11 +374,12 @@ button:disabled { opacity: .5; }
   width: min(100vw - 20px, 460px); padding: 14px; background: var(--card-bg); border-radius: 24px; box-shadow: var(--shadow);
 }
 #pick-card h1 { font-size: 1.35rem; }
+#pick-note { margin-top: 10px; padding: 9px 12px; }
 #pick-actions {
   position: fixed; z-index: 2; left: 50%; transform: translateX(-50%); bottom: calc(max(4px, env(safe-area-inset-bottom)) + 30px);
   display: flex; justify-content: center; gap: 8px; width: max-content; max-width: 100vw;
 }
-#pick-actions button { min-height: 54px; padding: 0 20px; border-radius: 27px; white-space: nowrap; box-shadow: var(--shadow); font-size: min(1rem, 5vw); }
+#pick-actions button { min-height: 54px; padding: 0 min(20px, 4vw); border-radius: 27px; white-space: nowrap; box-shadow: var(--shadow); font-size: min(1rem, 5vw); }
 #pick-actions button:not(.primary) { background: var(--card-bg); }
 
 /* ---------- Unusual shapes ---------- */

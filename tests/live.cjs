@@ -62,7 +62,8 @@ const site = http.createServer((q, r) => {
       });
     }
     await ctx.addInitScript(`{ const now = Date.now; window.skew = 0; Date.now = () => now() + window.skew; }
-      navigator.share = async (d) => { window.shared = d; };`);
+      navigator.share = async (d) => { window.shared = d; };
+      window.buzzes = 0; navigator.vibrate = () => { window.buzzes++; return true; };`);
     await ctx.routeWebSocket(/v1.room/, (ws) => {
       if (net.dead) return;
       const server = ws.connectToServer();
@@ -233,6 +234,8 @@ const site = http.createServer((q, r) => {
     await wait(700);
     await anna.page.click('#pick-middle');
     await wait(700);
+    await anna.page.fill('#pick-note', 'By the <b>gate</b>');
+    await anna.page.press('#pick-note', 'Enter');
     await shot(anna.page, '53-pick');
     if (process.env.SHOTS) {
       const was = anna.page.viewportSize();
@@ -242,7 +245,8 @@ const site = http.createServer((q, r) => {
     }
     await anna.page.click('#pick-go');
     await until('Anna is guided to the middle', async () => /^3[34] m$/.test(await text(anna.page, 'distance')));
-    await until('Ben is told', says(ben, 'message-text', 'Anna <i> chose a meeting point.'));
+    await until('Ben is told', says(ben, 'message-text', 'Anna <i> chose a meeting point. “By the <b>gate</b>” Your arrow'));
+    assert.equal(await ben.page.evaluate(() => window.buzzes), 1);
     await shot(ben.page, '54-told');
     await ben.page.click('#message-ok');
     await until('Ben has his own distance', async () => /^2(6\d|70) m$/.test(await text(ben.page, 'distance')) && (await text(ben.page, 'saved-ago')) === 'Meeting point');
@@ -256,6 +260,7 @@ const site = http.createServer((q, r) => {
     await dan.page.goto(link);
     await until('Dan sees the meeting point first', says(dan, 'received-title', 'Meet Anna <i> here'));
     await shot(dan.page, '56-received');
+    assert.equal(await text(dan.page, 'received-note'), '“By the <b>gate</b>”');
     await dan.page.click('#received-go');
     await until('Dan has his own distance', async () => /^4(6\d|70) m$/.test(await text(dan.page, 'distance')));
     const before = await text(ben.page, 'distance');
@@ -264,6 +269,11 @@ const site = http.createServer((q, r) => {
     assert.equal(await text(ben.page, 'distance'), before, 'the point does not follow Anna');
     await ben.move(40);
     await until('Ben arrives', () => seen(ben.page, 'near'));
+    for (const p of [anna, carl, dan]) await until('and the others are told', says(p, 'banner', 'Ben has arrived'));
+    assert.equal(await text(ben.page, 'banner'), '', 'not to Ben as well');
+    assert.equal(await text(ben.page, 'spot-note-text'), 'By the <b>gate</b>');
+    await shot(carl.page, '58-arrived');
+    await until('the banner goes away', async () => (await text(carl.page, 'banner')) === '');
     await anna.page.click('#live-pill');
     await until('Anna sees who is there', async () => (await anna.page.locator('#live-people li').allInnerTexts()).some((t) => t === 'Ben: there'));
     await shot(anna.page, '57-progress');
@@ -277,6 +287,8 @@ const site = http.createServer((q, r) => {
     await anna.page.click('#live-meet');
     await until('picker opens again', () => seen(anna.page, 'pick-remove'));
     await wait(700);
+    assert.equal(await anna.page.inputValue('#pick-note'), 'By the <b>gate</b>');
+    await anna.page.fill('#pick-note', '');
     await anna.page.click('#pick-me');
     await wait(700);
     await anna.page.click('#pick-go');
@@ -284,6 +296,7 @@ const site = http.createServer((q, r) => {
     await ben.page.click('#message-ok');
     await dan.page.click('#message-ok');
     await wait(1600);
+    assert.equal(await text(ben.page, 'banner'), '', 'Anna was there already, so has not just arrived');
     await anna.page.click('#live-pill');
     await anna.page.click('#live-meet');
     await anna.page.click('#pick-remove');
@@ -381,6 +394,7 @@ const site = http.createServer((q, r) => {
     await until('stops: nothing left waiting', async () => (await ben.page.evaluate(() => localStorage.getItem('ping.stops.v1'))) === null);
 
     // Two tabs: the newest takes over, and a stop there counts for both.
+    await ben.move(100); // a real phone would have a fresh position; Ping won't send an old one
     await ben.page.reload();
     await ben.page.locator('#send-from-map', { hasText: 'Share back' }).click();
     await ben.page.click('#share-back-yes');
@@ -430,9 +444,72 @@ const site = http.createServer((q, r) => {
     await dan.page.reload();
     await dan.page.click('#live-pill');
     await until('says when location is not allowed', async () => (await text(dan.page, 'live-about')).includes("Others can't see you"), 15000);
+    await dan.page.click('#live-meet');
+    assert.equal(await text(dan.page, 'message-title'), "Can't choose a place yet");
   });
 
-  await Promise.all(scenarios.map((run) => run()));
+  // ---------- Things that happen while a phone is out of touch ----------
+  scenarios.push(async () => {
+    const [anna, ben] = await Promise.all([phone('Pixel 7', 0), phone('iPhone SE (3rd gen)', 100)]);
+    const link = await startShare(anna);
+    await followAndShareBack(ben, link, 'Ben');
+    await until('away: Anna sees Ben', async () => (await listed(anna)) === 'Guide me to Ben');
+    const choose = async (p) => {
+      if (await seen(p.page, 'live-pill')) await p.page.click('#live-pill');
+      await p.page.click('#live-meet');
+      await until('away: choosing', () => seen(p.page, 'pick-go'));
+      await wait(700);
+      await p.page.click('#pick-go');
+    };
+    // Signal comes back after the connection has quietly died.
+    const reconnect = (p) => p.page.evaluate(() => { window.skew += 50000; dispatchEvent(new Event('online')); window.skew -= 50000; });
+
+    // Ben's clock is wrong, and he chooses before getting signal.
+    ben.net.dead = true;
+    await ben.move(100);
+    await ben.page.reload();
+    await ben.page.evaluate(() => { window.skew = 3 * 60000; });
+    await ben.move(101);
+    await wait(1000);
+    await choose(ben);
+    anna.net.dead = true;
+    ben.net.dead = false;
+    await wait(2100);
+    await ben.page.evaluate(() => dispatchEvent(new Event('online')));
+    await wait(4000);
+    assert.equal(await seen(anna.page, 'message'), false);
+    anna.net.dead = false;
+    await reconnect(anna);
+    await until('away: Anna is still told who chose', async () => (await text(anna.page, 'message-text')).startsWith('Ben chose a meeting point.'));
+    await anna.page.click('#message-ok');
+    await choose(anna);
+    await until('away: a wrong clock does not win', async () => (await text(ben.page, 'message-text')).includes('changed the meeting point'));
+    await ben.move(130);
+    await wait(6500);
+    assert.equal(await seen(anna.page, 'message'), false, 'no more messages');
+    assert.equal(await text(anna.page, 'near').catch(() => ''), "You're nearly there, look around");
+
+    // Ben stops and closes Ping at once, while Anna is out of touch.
+    await ben.page.click('#message-ok');
+    await anna.page.click('#live-pill');
+    anna.net.dead = true;
+    await ben.page.click('#live-pill');
+    await ben.page.click('#live-stop');
+    await ben.page.close();
+    await wait(1500);
+    assert.equal((await listed(anna)).startsWith('Ben'), true);
+    anna.net.dead = false;
+    await reconnect(anna);
+    await until('away: Ben is gone', async () => (await listed(anna)) === '');
+
+    // Time runs out while the phone is locked.
+    await anna.page.evaluate(() => { window.skew = 61 * 60000; document.dispatchEvent(new Event('visibilitychange')); });
+    await until('away: Anna is told it ended', async () => (await text(anna.page, 'message-text')).includes('still guide you to the meeting point'));
+    assert.equal(await anna.page.evaluate(() => localStorage.getItem('ping.live.v1')), null);
+  });
+
+  // ONLY=2 runs just the third scenario.
+  await Promise.all(scenarios.filter((_, i) => !process.env.ONLY || String(i) === process.env.ONLY).map((run) => run()));
   await browser.close();
   site.close();
   tidyUp();

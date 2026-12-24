@@ -127,9 +127,13 @@ const isCode = (t, length) => typeof t === 'string' && t.length === length && /^
 
 export function loadLive() {
   const s = loadAny(LIVE_KEY);
+  if (s?.endsAt > 0 && s.endsAt <= Date.now()) { // its time is up: keep nothing
+    clearLive();
+    return null;
+  }
   if (s && isCode(s.room, 22) && isCode(s.key, 22) && (!s.token || isCode(s.token, 32)) &&
-      isNumber(s.endsAt) && (s.endsAt === 0 || s.endsAt > Date.now())) {
-    return { ...s, note: cleanText(s.note, 100), name: cleanText(s.name, 20), meet: validSpot(s.meet), meetSetAt: isNumber(s.meetSetAt) ? s.meetSetAt : 0 };
+      isNumber(s.endsAt)) {
+    return { ...s, note: cleanText(s.note, 100), name: cleanText(s.name, 20), meet: validSpot(s.meet), meetSetAt: isNumber(s.meetSetAt) ? s.meetSetAt : 0, meetBy: cleanText(s.meetBy, 20) };
   }
   return null;
 }

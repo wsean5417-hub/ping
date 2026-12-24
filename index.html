@@ -138,6 +138,7 @@
         <p id="live-about" role="status"></p>
         <button id="live-go" class="big primary" hidden>Go to meeting point</button>
         <ul id="live-people" hidden></ul>
+        <p id="live-replaces" class="quiet" hidden>Going there replaces the last spot a friend sent you.</p>
         <button id="live-meet" class="wide">Choose a meeting point</button>
         <button id="live-link" class="big primary">Send link</button>
         <p id="live-warning" class="quiet">Keep Ping open on your screen. Anyone with the link can follow you until you stop.</p>
@@ -155,6 +156,7 @@
       <div id="pick-card">
         <h1 tabindex="-1">Where shall we meet?</h1>
         <p class="quiet">Move the map until the pin is on the place.</p>
+        <input id="pick-note" type="text" maxlength="60" autocomplete="off" enterkeyhint="done" aria-label="Add a note about the place" placeholder="Note, e.g. by the main entrance">
         <div class="row pair">
           <button id="pick-me">Where I am</button>
           <button id="pick-middle">Halfway</button>
@@ -221,6 +223,8 @@
       </div>
     </section>
   </main>
+
+  <button id="banner" role="status"></button>
 
   <dialog id="note-editor" aria-labelledby="note-title">
     <h2 id="note-title"><label for="note">Note</label></h2>
@@ -305,10 +309,11 @@
     <details id="help-live" hidden>
       <summary>Sharing live</summary>
       <p>Tap <b>Send my location</b>, then <b>Share live instead</b>. Your friend's arrow follows you until you stop or the time runs out. They can tap <b>Share back</b> so you can find each other.</p>
-      <p><b>Meeting in the middle, or more than two of you?</b> Send everyone the same link. Then tap the red <b>Live</b> button and <b>Choose a meeting point</b>. Everyone's arrow and distance switch to that place. Anyone sharing can choose or change it, and the newest choice counts. Up to 6 people can share at once.</p>
+      <p><b>Meeting in the middle, or more than two of you?</b> Send everyone the same link. Then tap the red <b>Live</b> button and <b>Choose a meeting point</b>. Everyone's arrow and distance switch to that place. Anyone sharing can choose or change it, and the newest choice counts. You can add a note, such as which entrance. Up to 6 people can share at once.</p>
+      <p>Ping tells you when someone changes the meeting point, or gets there. Android phones also buzz. This only works while Ping is open on your screen.</p>
       <p>Phones only let Ping see where you are while it's open on your screen. If you lock your phone or switch apps, your friend sees where you were last.</p>
       <p>Tap the red <b>Live</b> button at any time to stop.</p>
-      <p>Your location is scrambled before it leaves your phone, and only people with the link can read it, along with your name and message. The service that passes it on can't. It keeps only your latest position, and deletes it when sharing ends.</p>
+      <p>Your location is scrambled before it leaves your phone, and only people with the link can read it, along with your name, message and meeting points. The service that passes it on can't. It keeps only your latest position, and deletes it when sharing ends.</p>
     </details>
     <details id="help-offline">
       <summary>Using Ping without signal</summary>

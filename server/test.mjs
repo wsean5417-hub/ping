@@ -144,6 +144,10 @@ test('time runs out by itself', { timeout: 90000 }, async () => {
   const friend = await join(room);
   const ended = (async () => { for (;;) { const m = await friend.next('ended').catch(() => null); if (m) return Date.now(); } })();
   const start = Date.now();
+  const slow = await phone(room); // connected, but doesn't say anything
+  await wait(10500);
+  await join(room);
+  assert.equal(await slow.closed, 4408, 'too slow, but may try again');
   assert.ok((await ended) - start > 55000);
   const late = await phone(room);
   late.say({ t: 'join' });
@@ -154,7 +158,7 @@ test('rubbish, floods and strangers are turned away', async () => {
   await assert.rejects(phone(roomOf('x'), { origin: 'https://example.org' }), /refused/);
   assert.equal((await fetch(`${address}v1/room/short`)).status, 404);
   assert.equal((await fetch(`${address}v1/room/${roomOf('x')}`, { headers: { origin: ORIGIN } })).status, 426);
-  for (const bad of ['{', 'null', '[]', '"x"', '{}', 'x'.repeat(800), { t: 'pos', data: scrambled() }, { t: 'stop' }, { t: 'join', token: 'short' }, { t: 'join', token: 5 }]) {
+  for (const bad of ['{', 'null', '[]', '"x"', '{}', 'x'.repeat(1100), { t: 'pos', data: scrambled() }, { t: 'stop' }, { t: 'join', token: 'short' }, { t: 'join', token: 5 }]) {
     const p = await phone(roomOf(newToken()));
     p.say(bad);
     assert.equal(await p.closed, 4400, JSON.stringify(bad).slice(0, 40));
@@ -170,6 +174,11 @@ test('rubbish, floods and strangers are turned away', async () => {
   for (let i = 0; i < 50; i++) owner.say({ t: 'pos', data: scrambled() });
   await wait(400);
   assert.equal(friend.inbox.filter((m) => m.t === 'pos').length, 1, 'extra positions are dropped');
+  await wait(1000);
+  const longest = scrambled(675); // 900 characters
+  owner.say({ t: 'pos', data: longest });
+  await wait(200);
+  assert.equal((await join(room)).joined.people[0].data, longest);
   owner.say({ t: 'pos', data: '<b>not scrambled</b>' });
   assert.equal(await owner.closed, 4400);
 });
@@ -210,4 +219,15 @@ test('a phone that reconnects replaces its old connection, and a stop leaves not
   await again.next('stopped');
   await wait(300);
   assert.equal((await join(room)).joined.people.length, 0);
+});
+
+test('the owner gets back in however many others are sharing', async () => {
+  const { token, room, owner } = await share();
+  owner.close(); // before ever sending a position
+  await owner.closed;
+  for (let i = 0; i < 6; i++) (await join(room, newToken())).say({ t: 'pos', data: scrambled() });
+  await wait(200);
+  const again = await join(room, token);
+  again.say({ t: 'stop' });
+  assert.equal(await again.closed, 4410);
 });
