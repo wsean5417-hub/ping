@@ -111,14 +111,14 @@ export function createMap(element, onMoved = () => {}) {
   let here = null;
   let userMoved = false;
   let fitting = false;
-  let covered = 0; // height of the card over the bottom of the map
+  let covered = 0; // height of the card over the top of the map
 
   const setMoved = (moved) => {
     if (moved !== userMoved) onMoved((userMoved = moved));
   };
 
   // The part of the map not hidden under the buttons or the card.
-  const clearArea = () => ({ top: 100, side: 56, bottom: covered + 56 });
+  const clearArea = () => ({ top: covered + 76, side: 60, bottom: 136 });
 
   function isClear(place) {
     const { top, side, bottom } = clearArea();
@@ -178,7 +178,7 @@ export function createMap(element, onMoved = () => {}) {
       setMoved(false);
       fit();
     },
-    /** Tell the map how much of its bottom edge the card hides. */
+    /** Tell the map how much of its top edge the card hides. */
     setCovered(height) {
       if (height === covered) return;
       covered = height;

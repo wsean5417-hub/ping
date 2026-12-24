@@ -163,7 +163,7 @@ function followLocation() {
 function stopFinding() {
   finding?.stop();
   finding = null;
-  $('confirm-found').close();
+  $('confirm-back').close();
   showScreen('start');
 }
 
@@ -213,7 +213,7 @@ function gpsNote(here, place, range) {
   if (age > STALE_MS) return `Waiting for GPS. This is from ${timeAgo(here.at)}.`;
   if (place === 'vague') return `Your spot is within about ${formatMetres(range)}. GPS can't be more exact here.`;
   if (here.accuracy > WEAK_GPS_M) return `GPS is weak: could be ${formatMetres(here.accuracy)} out`;
-  return `GPS accurate to about ${formatMetres(here.accuracy)}`;
+  return `GPS within ${formatMetres(here.accuracy)}`;
 }
 
 function drawDial(place, bearing, here) {
@@ -223,7 +223,7 @@ function drawDial(place, bearing, here) {
   const showArrow = arrowWorks && bearing !== null && place !== 'near';
   $('arrow').toggleAttribute('hidden', !showArrow);
   $('turn-on-arrow').hidden = !needsTap;
-  setText('turn-on-arrow', blocked ? 'Arrow is blocked. Show me how to fix it' : 'Turn on the arrow');
+  setText('turn-on-arrow', blocked ? 'Arrow blocked. Fix it' : 'Turn on the arrow');
 
   let inDial = '';
   let below = '';
@@ -271,9 +271,9 @@ $('turn-on-arrow').onclick = () => {
 $('find-retry').onclick = () => { followLocation(); requestDraw(); };
 $('find-how').onclick = () => openHelp('location');
 
-$('found').onclick = () => $('confirm-found').showModal();
-$('found-no').onclick = () => $('confirm-found').close();
-$('found-yes').onclick = () => { clearSpot(); stopFinding(); };
+$('back').onclick = () => $('confirm-back').showModal();
+$('back-no').onclick = () => $('confirm-back').close();
+$('back-yes').onclick = () => { clearSpot(); stopFinding(); };
 
 // ---------- Map ----------
 

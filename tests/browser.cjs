@@ -98,7 +98,7 @@ const until = async (what, fn, ms = 9000) => {
     await page.waitForTimeout(500);
     await shot('4-offline');
     assert.equal(await seen('recentre'), false);
-    await page.mouse.move(200, 200);
+    await page.mouse.move(200, 550);
     for (let i = 0; i < 2; i++) {
       await page.mouse.wheel(0, 120);
       await page.waitForTimeout(600);
@@ -109,12 +109,10 @@ const until = async (what, fn, ms = 9000) => {
     await page.click('#recentre');
     await until('Show both goes back to following', async () => !(await seen('recentre')));
     assert.ok(await page.evaluate(() => {
-      const card = document.querySelector('#card').getBoundingClientRect().top;
-      return ['.pin-here', '.pin-spot'].every((c) => {
-        const r = document.querySelector(c).getBoundingClientRect();
-        return r.top > 60 && r.bottom < card;
-      });
-    }), 'both pins are clear of the card');
+      const box = (q) => document.querySelector(q).getBoundingClientRect();
+      return ['.pin-here', '.pin-spot'].every((c) =>
+        box(c).top > box('#card').bottom && box(c).bottom < box('#actions').top);
+    }), 'both pins are clear of the card and button');
     await page.click('#no-signal');
     await shot('6-no-signal-message');
     await page.click('#message-ok');
@@ -129,12 +127,12 @@ const until = async (what, fn, ms = 9000) => {
     state.down = false;
     await until('no-signal symbol goes away', async () => !(await seen('no-signal')));
 
-    await page.click('#found');
-    await page.click('#found-no');
+    await page.click('#back');
+    await page.click('#back-no');
     assert.ok(await seen('distance'));
-    await page.click('#found');
+    await page.click('#back');
     await shot('8-confirm');
-    await page.click('#found-yes');
+    await page.click('#back-yes');
     await until('back to start', () => seen('remember'));
     await page.reload();
     await until('stays forgotten after reload', () => seen('remember'));
@@ -177,6 +175,8 @@ const until = async (what, fn, ms = 9000) => {
       const d = document.querySelector('#distance');
       return d.scrollWidth <= d.clientWidth;
     });
+    assert.ok(await page.evaluate(() =>
+      document.querySelector('#card').offsetHeight < innerHeight * 0.36), 'card leaves most of the screen to the map');
     assert.ok(await fits(), 'distance fits on the smallest phone');
     await shot('11-iphone-tap');
     await page.click('#turn-on-arrow');

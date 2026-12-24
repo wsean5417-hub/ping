@@ -54,10 +54,9 @@
       <button id="guide-me" class="big primary">Guide me back</button>
     </section>
 
-    <!-- 4. Finding the way back: full-screen map with a card on top -->
+    <!-- 4. Finding the way back: directions at the top, map everywhere else -->
     <section data-screen="finding" hidden>
       <div id="map"></div>
-      <button id="recentre" hidden>Show both</button>
 
       <div id="card">
         <div id="find-problem" class="problem" hidden>
@@ -87,16 +86,20 @@
           <p id="gps-note"></p>
           <p id="saved-ago"></p>
         </div>
-        <button id="found" class="big found">Found them</button>
+      </div>
+
+      <div id="actions">
+        <button id="recentre" hidden>Show both</button>
+        <button id="back" class="done">I'm back</button>
       </div>
     </section>
   </main>
 
-  <dialog id="confirm-found">
-    <h2>Found them?</h2>
-    <p>Ping will forget this spot.</p>
-    <button id="found-yes" class="big found">Yes, found them</button>
-    <button id="found-no" class="big">Keep looking</button>
+  <dialog id="confirm-back">
+    <h2>Are you back?</h2>
+    <p>Ping will forget this spot, ready for the next one.</p>
+    <button id="back-yes" class="big done">Yes, I'm back</button>
+    <button id="back-no" class="big">Not yet</button>
   </dialog>
 
   <dialog id="message">
@@ -153,7 +156,7 @@
     </details>
     <details>
       <summary>Good to know</summary>
-      <p>Ping remembers a place, not a person. If your friends move, it won't know.</p>
+      <p>Use Ping for anything you need to get back to: friends, your car, your tent. It remembers the place, so it won't know if they move.</p>
       <p>Keep Ping open while you walk. It catches up when you come back to it.</p>
       <p>Your spot stays on this phone. The map comes from OpenStreetMap, which can see roughly which area you look at.</p>
     </details>

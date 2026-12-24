@@ -7,7 +7,7 @@
   --quiet-bg: #e9ecf0;
   --accent: #ffcb1f;
   --accent-ink: #0e1116;
-  --found: #0a7a4b;
+  --done: #0a7a4b;
   --warn: #ffe9df;
   --warn-ink: #7a2400;
   --shadow: 0 8px 30px #0e111633, 0 1px 3px #0e111626;
@@ -63,7 +63,7 @@ button:active { transform: scale(.97); }
 :focus-visible { outline: 3px solid #2f7de1; outline-offset: 3px; }
 .big { width: 100%; min-height: 64px; font-size: 1.25rem; border-radius: 20px; }
 .primary { background: var(--accent); color: var(--accent-ink); }
-.found { background: var(--found); color: #fff; }
+.done { background: var(--done); color: #fff; }
 
 /* ---------- Top bar ---------- */
 header { display: flex; align-items: center; gap: 10px; padding: 12px 0; position: relative; z-index: 5; }
@@ -121,42 +121,44 @@ section { flex: 1; display: flex; flex-direction: column; align-items: center; j
   button { transition: none; }
 }
 
-/* ---------- Finding: map behind, card in front ---------- */
+/* ---------- Finding: small card at the top, map everywhere else ---------- */
 #map { position: fixed; inset: 0; z-index: 0; background: #e8eaed; font: inherit; }
-[data-showing="finding"] { overflow: hidden; }
-[data-showing="finding"] .name {
-  background: var(--card-bg);
-  box-shadow: var(--shadow);
-  border-radius: 24px;
-  padding: 0 18px;
-  line-height: 48px;
+[data-showing="finding"] { --edge: max(10px, env(safe-area-inset-top)); overflow: hidden; }
+
+/* Help and no-signal float over the map, just under the card. */
+[data-showing="finding"] .name { display: none; }
+[data-showing="finding"] header {
+  position: fixed;
+  top: calc(var(--edge) + var(--card, 150px) + 10px);
+  right: max(10px, env(safe-area-inset-right));
+  flex-direction: row-reverse;
+  gap: 8px;
+  padding: 0;
 }
-[data-showing="finding"] header { pointer-events: none; }
-[data-showing="finding"] header button { pointer-events: auto; }
+[data-showing="finding"] .round { width: 44px; min-height: 44px; }
 
 #card {
   position: fixed;
   z-index: 4;
   left: 50%;
   transform: translateX(-50%);
-  bottom: max(12px, env(safe-area-inset-bottom));
-  width: min(100vw - 24px, 496px);
-  max-height: 76vh;
+  top: var(--edge);
+  width: min(100vw - 20px, 460px);
+  max-height: 60vh;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 16px;
+  gap: 8px;
+  padding: 12px;
   background: var(--card-bg);
-  border-radius: 30px;
+  border-radius: 24px;
   box-shadow: var(--shadow);
 }
 #card > * { flex: none; }
-#guide { display: flex; align-items: center; gap: 16px; }
+#guide { display: flex; align-items: center; gap: 14px; }
 #dial {
-  width: min(42vw, 26vh, 180px);
-  min-width: 136px;
-  aspect-ratio: 1;
+  width: 108px;
+  height: 108px;
   flex: none;
   border-radius: 50%;
   background: var(--accent);
@@ -165,58 +167,60 @@ section { flex: 1; display: flex; flex-direction: column; align-items: center; j
   place-items: center;
 }
 #dial > * { grid-area: 1 / 1; }
-#arrow { width: 86%; height: 86%; fill: currentColor; stroke: currentColor; stroke-width: 5; stroke-linejoin: round; will-change: transform; }
-#dial-text { font-weight: 700; line-height: 1.2; padding: 12px; }
-#turn-on-arrow { width: 100%; height: 100%; border-radius: 50%; background: none; color: inherit; font-weight: 700; line-height: 1.2; padding: 14px; }
+#arrow { width: 88%; height: 88%; fill: currentColor; stroke: currentColor; stroke-width: 5; stroke-linejoin: round; will-change: transform; }
+#dial-text { font-size: .95rem; font-weight: 700; line-height: 1.15; padding: 8px; }
+#turn-on-arrow { width: 100%; height: 100%; border-radius: 50%; background: none; color: inherit; font-size: .95rem; font-weight: 700; line-height: 1.15; padding: 8px; }
 #readout { flex: 1; min-width: 0; text-align: left; container-type: inline-size; }
 /* As big as fits: --letters is set in app.js. The first size is for older phones. */
-#distance { font-size: 2.1rem; font-size: min(3.6rem, 100cqw / (var(--letters, 5) * .6)); font-weight: 750; line-height: 1; letter-spacing: -.04em; white-space: nowrap; font-variant-numeric: tabular-nums; }
-#turn { font-weight: 650; font-size: 1.15rem; line-height: 1.25; margin-top: 8px; }
-#notes { color: var(--soft); font-size: .9rem; line-height: 1.4; }
+#distance { font-size: 2.1rem; font-size: min(3rem, 100cqw / (var(--letters, 5) * .6)); font-weight: 750; line-height: 1; letter-spacing: -.04em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#turn { font-weight: 650; font-size: 1.1rem; line-height: 1.2; margin-top: 4px; }
+#notes { color: var(--soft); font-size: .8rem; line-height: 1.35; display: flex; flex-wrap: wrap; justify-content: center; column-gap: 14px; }
 #near {
-  background: var(--found);
+  background: var(--done);
   color: #fff;
-  border-radius: 20px;
-  padding: 24px 16px;
-  font-size: 1.8rem;
+  border-radius: 16px;
+  padding: 14px 12px;
+  font-size: 1.45rem;
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -.01em;
   text-wrap: balance;
 }
 .is-near #readout { text-align: center; }
+.is-near #distance { font-size: 2rem; }
 .is-near #turn { display: none; }
-.is-near .found { background: var(--accent); color: var(--accent-ink); }
-.problem { background: var(--warn); color: var(--warn-ink); border-radius: 20px; padding: 14px 16px; font-weight: 600; }
+.problem { background: var(--warn); color: var(--warn-ink); border-radius: 16px; padding: 12px; font-size: .95rem; font-weight: 600; }
 .row { display: flex; gap: 8px; margin-top: 10px; }
 .row button { flex: 1; padding: 8px; background: var(--card-bg); }
 
-#recentre {
+/* Within thumb's reach, but small enough to leave room to drag the map. */
+#actions {
   position: fixed;
   z-index: 3;
   left: 50%;
-  translate: -50% 0;
-  bottom: calc(var(--card, 300px) + max(12px, env(safe-area-inset-bottom)) + 30px);
-  background: var(--card-bg);
-  border-radius: 24px;
-  box-shadow: var(--shadow);
+  transform: translateX(-50%);
+  bottom: calc(max(4px, env(safe-area-inset-bottom)) + 30px);
+  display: flex;
+  gap: 10px;
 }
+#actions button { min-height: 54px; padding: 0 26px; border-radius: 27px; white-space: nowrap; box-shadow: var(--shadow); }
+#recentre { background: var(--card-bg); }
 
-/* Map credit and scale sit just above the card. */
-.leaflet-container .leaflet-bottom { bottom: calc(var(--card, 300px) + max(12px, env(safe-area-inset-bottom)) + 2px); }
-.leaflet-container .leaflet-bottom.leaflet-left { left: 14px; }
-.leaflet-container .leaflet-bottom.leaflet-right { right: 14px; }
-.leaflet-container .leaflet-control-attribution { font-size: 11px; color: #333; background: #ffffffd9; border-radius: 6px; margin: 0 0 5px; }
+/* Map credit and scale sit along the very bottom. */
+.leaflet-container .leaflet-bottom { bottom: max(4px, env(safe-area-inset-bottom)); }
+.leaflet-container .leaflet-bottom.leaflet-left { left: 8px; }
+.leaflet-container .leaflet-bottom.leaflet-right { right: 8px; }
+.leaflet-container .leaflet-control-attribution { font-size: 11px; color: #333; background: #ffffffd9; border-radius: 6px; margin: 0; }
 .leaflet-container .leaflet-control-attribution a { color: #14539a; }
-.leaflet-container .leaflet-control-scale { margin: 0 0 5px; }
+.leaflet-container .leaflet-control-scale { margin: 0; }
 .leaflet-container .leaflet-control-scale-line { font-size: 12px; color: #0e1116; }
 
 .pin-spot, .pin-here { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; }
-.pin-spot { width: 28px; height: 28px; background: var(--accent); border: 5px solid #0e1116; box-shadow: 0 2px 8px #0006; }
-.pin-here { width: 24px; height: 24px; background: #1f6fe0; border: 4px solid #fff; box-shadow: 0 2px 8px #0006; }
+.pin-spot { width: 26px; height: 26px; background: var(--accent); border: 5px solid #0e1116; box-shadow: 0 2px 8px #0006; }
+.pin-here { width: 22px; height: 22px; background: #1f6fe0; border: 4px solid #fff; box-shadow: 0 2px 8px #0006; }
 .pin-spot span, .pin-here span {
   position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap;
-  font-size: 14px; line-height: 24px; font-weight: 700; padding: 0 10px; border-radius: 12px; color: #fff;
+  font-size: 13px; line-height: 22px; font-weight: 700; padding: 0 9px; border-radius: 12px; color: #fff;
 }
 .pin-spot span { bottom: 27px; background: #0e1116; }
 .pin-here span { top: 24px; background: #1f6fe0; }
