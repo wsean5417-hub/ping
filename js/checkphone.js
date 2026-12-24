@@ -2,7 +2,7 @@
 // doesn't work. Results stay on this phone unless they're copied.
 import { formatDistance } from './geo.js';
 import { isIphone, openHelp } from './help.js';
-import { watchLocation } from './location.js';
+import { ROUGH_M, STALE_MS, WEAK_GPS_M, watchLocation } from './location.js';
 import { canRemember, loadSpot } from './storage.js';
 import { countKeptMap } from './tiles.js';
 import { buzz, prepareSound, signalFacing, trySpeaking } from './voice.js';
@@ -11,8 +11,6 @@ const $ = (id) => document.getElementById(id);
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const LOCATION_MS = 20000;
 const COMPASS_MS = 6000;
-const ROUGH_M = 500;
-const WEAK_M = 50;
 
 // Each check answers [state, what to say, help topic].
 const WORDS = { ok: 'Works', note: 'Good to know', bad: 'Needs fixing' };
@@ -29,7 +27,7 @@ function checkLocation() {
     const describe = () => {
       const about = `Accurate to about ${formatDistance(best.accuracy)}.`;
       if (best.accuracy > ROUGH_M) return ['bad', `${about} That's too rough. Turn on Precise Location for your browser.`, 'location'];
-      if (best.accuracy > WEAK_M) return ['note', `${about} It should get better outdoors.`];
+      if (best.accuracy > WEAK_GPS_M) return ['note', `${about} It should get better outdoors.`];
       return ['ok', about];
     };
     let stop = () => {};
@@ -38,9 +36,9 @@ function checkLocation() {
     stop = watchLocation({
       startWithLatest: true,
       onReading(reading) {
-        if (Date.now() - reading.at > 30000) return; // want to see it working now
+        if (Date.now() - reading.at > STALE_MS) return; // want to see it working now
         if (!best || reading.accuracy < best.accuracy) best = reading;
-        if (best.accuracy <= WEAK_M) finish(describe());
+        if (best.accuracy <= WEAK_GPS_M) finish(describe());
       },
       onProblem(problem) {
         if (problem === 'unavailable') return; // often temporary

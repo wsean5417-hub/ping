@@ -3,7 +3,7 @@
 //
 // IMPORTANT: after changing ANY file, increase VERSION by one. Phones keep
 // using the old copy until this number changes.
-const VERSION = 23;
+const VERSION = 24;
 
 const APP_CACHE = `ping-app-${VERSION}`;
 const APP_FILES = [
@@ -11,10 +11,13 @@ const APP_FILES = [
   './index.html',
   './style.css',
   './manifest.webmanifest',
+  './js/aloud.js',
   './js/app.js',
   './js/arrowcheck.js',
+  './js/background.js',
   './js/checkphone.js',
   './js/compass.js',
+  './js/dom.js',
   './js/geo.js',
   './js/guide.js',
   './js/help.js',
@@ -23,14 +26,26 @@ const APP_FILES = [
   './js/map.js',
   './js/mapstyle.js',
   './js/meetup.js',
+  './js/messages.js',
   './js/net.js',
   './js/places.js',
+  './js/screens.js',
   './js/settings.js',
   './js/share.js',
   './js/stops.js',
   './js/storage.js',
   './js/tiles.js',
   './js/voice.js',
+  './js/wording.js',
+  './js/screens/find.js',
+  './js/screens/live.js',
+  './js/screens/meet.js',
+  './js/screens/note.js',
+  './js/screens/receive.js',
+  './js/screens/save.js',
+  './js/screens/send.js',
+  './js/screens/settings.js',
+  './js/screens/start.js',
   './vendor/maplibre.css',
   './vendor/maplibre.js',
   './vendor/maplibre-worker.js',

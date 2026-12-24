@@ -243,9 +243,9 @@ test('every app file is saved for offline use', () => {
   const sw = readFileSync('sw.js', 'utf8');
   const listed = [...sw.matchAll(/'\.\/([^']+\.\w+)'/g)].map((m) => m[1]);
   for (const f of listed) assert.ok(existsSync(f), `${f} is listed but missing`);
-  for (const dir of ['js', 'icons', 'vendor']) {
+  for (const dir of ['js', 'js/screens', 'icons', 'vendor']) {
     for (const f of readdirSync(dir)) {
-      if (!f.endsWith('.txt')) assert.ok(listed.includes(`${dir}/${f}`), `${dir}/${f} not listed`);
+      if (f.includes('.') && !f.endsWith('.txt')) assert.ok(listed.includes(`${dir}/${f}`), `${dir}/${f} not listed`);
     }
   }
 });
@@ -254,4 +254,10 @@ test('every famous place has a picture', async () => {
   const { PLACES } = await import('../js/places.js');
   for (const p of PLACES) assert.ok(existsSync(`places/${p.picture}.webp`), p.name);
   assert.equal(readdirSync('places').length, PLACES.length);
+});
+
+test('time left is in plain words', async () => {
+  const { timeLeft } = await import('../js/wording.js');
+  const inMinutes = (n) => timeLeft(Date.now() + n * 60000 - 500);
+  assert.deepEqual([0, 1, 59, 60, 125].map(inMinutes), ['1 minute', '1 minute', '59 minutes', '1 hour', '2 hours 5 min']);
 });

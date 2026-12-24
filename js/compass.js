@@ -1,6 +1,7 @@
 // Which way is the top of the screen pointing?
 // iPhones and Androids answer this differently; this file hides that.
-import { wrap360 } from './geo.js';
+import magnetic from '../vendor/magvar.js';
+import { distanceBetween, wrap360 } from './geo.js';
 
 const rad = (d) => (d * Math.PI) / 180;
 const screenAngle = () => screen.orientation?.angle ?? window.orientation ?? 0;
@@ -27,6 +28,17 @@ export function headingFromAngles(alpha, beta, gamma, angle = 0) {
   const east = up[0] * (1 - t) + back[0] * t;
   const north = up[1] * (1 - t) + back[1] * t;
   return wrap360((Math.atan2(east, north) * 180) / Math.PI);
+}
+
+// Compasses point to magnetic north, which can be over 15° from true north.
+let offsetFor = null;
+let offset = 0;
+export function magneticOffset(here) {
+  if (!offsetFor || distanceBetween(offsetFor, here) > 20000) {
+    offsetFor = here;
+    offset = magnetic.magvar(here.lat, here.lng);
+  }
+  return offset;
 }
 
 /**

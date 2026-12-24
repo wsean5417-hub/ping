@@ -3,6 +3,12 @@
 // course (degrees from true north) and speed (metres a second) may be null.
 // Problems are one of: 'insecure', 'unsupported', 'denied', 'unavailable'.
 
+// How far out a reading can be before it needs a word of warning.
+export const POOR_ACCURACY_M = 30;
+export const WEAK_GPS_M = 50;
+export const ROUGH_M = 500; // Precise Location is probably off
+export const STALE_MS = 30000; // and how old
+
 const GPS_OPTIONS = { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 };
 const RESTART_AFTER_MS = 20000;
 const OLD_FIX_MS = 10000;

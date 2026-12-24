@@ -23,9 +23,27 @@ in `ping-places-v1` in both `sw.js` and `js/places.js`).
 | File | Job |
 | --- | --- |
 | `index.html`, `style.css` | What the screens say and look like |
-| `js/app.js` | Which screen shows and what happens on each tap |
+| `js/app.js` | Starts Ping and picks the first screen |
+| **Screens** | **What each one shows, and what happens on each tap** |
+| `js/screens/start.js` | The main screen |
+| `js/screens/save.js` | Remembering a spot |
+| `js/screens/find.js` | Finding the way back: arrow, distance and map |
+| `js/screens/note.js` | Notes, and reading a friend's message |
+| `js/screens/send.js` | Sending where you are, once |
+| `js/screens/receive.js` | Opening a friend's link or code |
+| `js/screens/live.js` | Sharing live |
+| `js/screens/meet.js` | Choosing a meeting point |
+| `js/screens/settings.js` | The switches in Help |
+| **Shared by screens** | |
+| `js/screens.js` | Switching between screens |
+| `js/messages.js` | Message boxes and the banner |
+| `js/aloud.js` | Directions for people who aren't looking |
+| `js/background.js` | Keeping the phone awake, signal, keeping maps, updates |
+| `js/wording.js` | "Live now", "2 hours 5 min" and so on |
+| `js/dom.js` | Small helpers for changing the page |
+| **Everything else** | |
 | `js/location.js` | GPS |
-| `js/compass.js` | Compass, including iPhone permission |
+| `js/compass.js` | Compass, including iPhone permission and true north |
 | `js/arrowcheck.js` | Warns when the compass disagrees with the way you walk |
 | `js/geo.js` | Distance, direction and wording |
 | `js/storage.js` | Remembering your spot and a friend's |
