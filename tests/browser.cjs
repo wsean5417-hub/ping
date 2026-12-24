@@ -2,6 +2,7 @@
 // Set SHOTS=/some/folder to keep screenshots.
 const { chromium, devices } = require('playwright');
 const http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert/strict');
+const { execFile } = require('child_process'), { promisify } = require('util');
 
 const ROOT = path.join(__dirname, '..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain' };
@@ -32,7 +33,7 @@ const until = async (what, fn, ms = 9000) => {
   await new Promise((r) => server.listen(0, r));
   const url = `http://localhost:${server.address().port}/ping/`;
   const browser = await chromium.launch();
-  const tilePng = fs.readFileSync(process.env.TILE || path.join(ROOT, 'icons/icon-192.png'));
+  const tile = fs.readFileSync(path.join(__dirname, 'map-tile.pbf')); // a real one, reused everywhere
 
   async function phone(device, { init, geo = true, dark = false } = {}) {
     const ctx = await browser.newContext({
@@ -40,10 +41,17 @@ const until = async (what, fn, ms = 9000) => {
       geolocation: SPOT, permissions: [...(geo ? ['geolocation'] : []), 'accelerometer', 'gyroscope', 'magnetometer'],
     });
     const state = { tiles: 0, down: false };
-    await ctx.route('https://tile.openstreetmap.org/**', (route) => {
+    await ctx.route('https://tiles.openfreemap.org/**', async (route) => {
       if (state.down) return route.abort();
-      state.tiles++;
-      return route.fulfill({ body: tilePng, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' } });
+      const where = route.request().url();
+      if (where.includes('/planet/')) state.tiles++;
+      let body = where.includes('/planet/') ? tile : Buffer.alloc(0);
+      if (process.env.REAL_MAP) { // a folder: use the real map, for looking at screenshots
+        const file = path.join(process.env.REAL_MAP, where.replace(/\W+/g, '_'));
+        if (!fs.existsSync(file)) await promisify(execFile)('curl', ['-sSf', '--compressed', '-o', file, where]).catch(() => {});
+        if (fs.existsSync(file)) body = fs.readFileSync(file);
+      }
+      return route.fulfill({ body, contentType: 'application/x-protobuf', headers: { 'access-control-allow-origin': '*' } });
     });
     // Lets a test pretend time has passed: window.skew = milliseconds.
     await ctx.addInitScript('{ const now = Date.now; window.skew = 0; Date.now = () => now() + window.skew; }');
@@ -63,6 +71,23 @@ const until = async (what, fn, ms = 9000) => {
       await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
       await page.waitForTimeout(80);
     }
+  };
+
+  // A drawn map has far more detail than a blank one, so its picture is bigger.
+  const mapDrawn = async (page) => (await page.screenshot({
+    clip: { x: 0, y: page.viewportSize().height * 0.45, width: page.viewportSize().width, height: 150 },
+  })).length > 15000; // blank is about 8,000
+
+  // Two fingers moving together, which zooms the map out.
+  const pinchOut = async (ctx, page) => {
+    const cdp = await ctx.newCDPSession(page);
+    const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+    await touch('touchStart', [[120, 450], [300, 600]]);
+    for (let i = 1; i <= 8; i++) {
+      await touch('touchMove', [[120 + i * 8, 450 + i * 6], [300 - i * 8, 600 - i * 6]]);
+      await page.waitForTimeout(60);
+    }
+    await touch('touchEnd', []);
   };
 
   const turnAndroid = (page, alpha) => page.evaluate((a) => {
@@ -116,8 +141,7 @@ const until = async (what, fn, ms = 9000) => {
     await until('facing south, spot is ahead', async () => (await text('turn')) === 'Straight ahead');
     await turnAndroid(page, 90);
     await until('facing west, turn left', async () => (await text('turn')) === 'Turn left');
-    await until('map pictures loaded', () => page.evaluate(() =>
-      [...document.querySelectorAll('#map .leaflet-tile img')].some((i) => i.naturalWidth > 0)));
+    await until('map is drawn', () => mapDrawn(page));
     assert.equal(await seen('no-signal'), false);
     await page.waitForTimeout(800);
     await shot('3-finding');
@@ -133,18 +157,14 @@ const until = async (what, fn, ms = 9000) => {
     await ctx.setGeolocation(north(150));
     await until('distance updates offline', async () => (await text('distance')) === '150 m');
     await until('arrow works offline', async () => (await text('turn')) === 'Straight ahead');
-    await until('saved map pictures show offline', () => page.evaluate(() =>
-      [...document.querySelectorAll('.leaflet-tile img')].some((i) => i.naturalWidth > 0)));
+    await until('kept map is drawn offline', () => mapDrawn(page));
     await page.waitForTimeout(500);
     await shot('4-offline');
     assert.equal(await seen('recentre'), false);
-    await page.mouse.move(200, 550);
-    for (let i = 0; i < 2; i++) {
-      await page.mouse.wheel(0, 120);
-      await page.waitForTimeout(600);
-    }
-    await until('zoomed-out offline map is filled from saved pictures', () => page.evaluate(() =>
-      [...document.querySelectorAll('.leaflet-tile img')].some((i) => i.naturalWidth > 0 && i.offsetWidth < 256)));
+    await pinchOut(ctx, page);
+    await until('Show both is offered', () => seen('recentre'));
+    await page.waitForTimeout(600);
+    await until('zoomed-out map is kept too', () => mapDrawn(page));
     await shot('5-big-map');
     await page.click('#recentre');
     await until('Show both goes back to following', async () => !(await seen('recentre')));

@@ -2,8 +2,8 @@
 <html lang="en-GB">
 <head>
   <meta charset="utf-8">
-  <!-- Only Ping's own files, plus OpenStreetMap's map pictures, may load here. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://tile.openstreetmap.org; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+  <!-- Only Ping's own files, plus map data from OpenFreeMap, may load here. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://tiles.openfreemap.org; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Ping</title>
   <meta name="description" content="Find your way back to a spot, or to a friend.">
@@ -11,12 +11,11 @@
   <meta name="theme-color" content="#0e1116" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Ping">
-  <!-- OpenStreetMap needs to know which site its map pictures are for. -->
-  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="referrer" content="no-referrer">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="vendor/leaflet.css">
+  <link rel="stylesheet" href="vendor/maplibre.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -237,7 +236,7 @@
     <details id="help-offline">
       <summary>Using Ping without signal</summary>
       <p>Open Ping once while you have internet. After that, the arrow and distance work without signal.</p>
-      <p>The map shows only the parts you've already looked at. Elsewhere it shows you and your spot on a plain background.</p>
+      <p>When you save a spot, Ping also keeps the map for about 1 km around it. Further away, the map shows only the parts you've already looked at.</p>
     </details>
     <details id="help-home">
       <summary>Put Ping on your Home Screen</summary>
@@ -251,13 +250,13 @@
       <p>Phones can't tell which floor you're on, so add it as a note. Ping shows it while you walk back.</p>
       <p>Use Ping for anything you need to get back to: friends, your car, your tent. It remembers the place, so it won't know if they move.</p>
       <p>Keep Ping open while you walk. It catches up when you come back to it.</p>
-      <p>Your spot and note stay on this phone unless you choose to send your location. After you tap <b>I'm back</b>, Ping keeps them for a day in case it was a mistake, unless you tap <b>Delete</b>. The map comes from OpenStreetMap, which can see roughly which area you look at.</p>
+      <p>Your spot and note stay on this phone unless you choose to send your location. After you tap <b>I'm back</b>, Ping keeps them for a day in case it was a mistake, unless you tap <b>Delete</b>. The map comes from OpenFreeMap, which can see roughly which area you look at.</p>
     </details>
     <button id="close-help" class="big primary">Close</button>
   </dialog>
 
   <noscript>Ping needs JavaScript. Please turn it on in your browser settings.</noscript>
-  <script src="vendor/leaflet.js" defer></script>
+  <script src="vendor/maplibre.js" defer></script>
   <script src="js/app.js" type="module"></script>
 </body>
 </html>

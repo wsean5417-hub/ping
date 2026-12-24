@@ -29,12 +29,14 @@ in `ping-places-v1` in both `sw.js` and `js/places.js`).
 | `js/geo.js` | Distance, direction and wording |
 | `js/storage.js` | Remembering your spot and a friend's |
 | `js/share.js` | Making and reading links and codes |
-| `js/map.js` | Backup map |
+| `js/map.js` | The map, its pins and what it follows |
+| `js/mapstyle.js` | The map's colours and lettering, day and night |
+| `js/tiles.js` | Fetching map data and keeping it for use without signal |
 | `js/places.js`, `places/` | Famous places shown behind the start screen |
 | `tools/` | Makes those 3D pictures; only needed to add or change one |
 | `js/net.js` | Checking whether the internet really works |
 | `js/help.js` | Help window |
-| `sw.js` | Opening without signal, and keeping viewed map pictures |
+| `sw.js` | Opening without signal |
 
 ## Sharing
 
@@ -59,7 +61,8 @@ only true test of GPS and compass.
 ## Credits
 
 Map data © OpenStreetMap contributors. The pictures in `places/` are made from
-Overture Maps data (overturemaps.org), under the Open Database License. Leaflet (BSD-2-Clause) and magvar (MIT)
-are in `vendor/`. OpenStreetMap's free map pictures are for light use; a
-popular app needs its own map provider (change `tileUrl` in `js/map.js` and
-`TILE_HOST` in `sw.js`).
+Overture Maps data (overturemaps.org), under the Open Database License. MapLibre GL JS
+5.24.2 (BSD-3-Clause) and magvar (MIT) are in `vendor/`. The map data comes from
+OpenFreeMap (openfreemap.org), which is free with no key or limits but makes no
+promises about staying up. To switch provider, change `HOST` in `js/tiles.js`
+and the Content-Security-Policy line in `index.html`.

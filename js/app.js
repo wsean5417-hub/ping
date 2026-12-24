@@ -12,6 +12,7 @@ import { createArrowCheck } from './arrowcheck.js';
 import { takeBestReading, watchLocation } from './location.js';
 import { createCompass } from './compass.js';
 import { createBackdrop, createMap } from './map.js';
+import { keepMapAround } from './tiles.js';
 import { keepPicture, nextPlace, pictureUrl } from './places.js';
 import { watchConnection } from './net.js';
 import { isIphone, openHelp } from './help.js';
@@ -130,6 +131,7 @@ async function rememberThisSpot() {
     };
     const stored = saveSpot(spot);
     showSaved(spot, stored);
+    keepMapAround(spot);
   } catch (error) {
     if (!error?.problem) throw error;
     // A failed "Try again" must not lose the spot saved before it.
@@ -242,6 +244,7 @@ $('received-go').onclick = () => {
   compass.start(); // must happen directly in this tap, for iPhone permission
   clearLink();
   saveFriendSpot(received);
+  keepMapAround(received);
   startFinding(received, 'friend');
 };
 $('received-no').onclick = () => { clearLink(); showStart(); };
@@ -624,7 +627,7 @@ watchConnection((working) => {
 });
 $('no-signal').onclick = () => showMessage(
   'No internet right now',
-  'The arrow and distance still work. The map only shows the parts you have already looked at.',
+  'The arrow and distance still work. The map only shows the area around your spot and the parts you have already looked at.',
 );
 $('open-help').onclick = () => openHelp();
 

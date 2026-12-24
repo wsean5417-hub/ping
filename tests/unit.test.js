@@ -117,6 +117,14 @@ test('links carry a spot safely', async () => {
   assert.equal(readLink(`#spot=1,51.5,0,5,abc,${'x'.repeat(5000)}`, now).spot.note.length, 200);
 });
 
+test('keeps the right map squares around a spot', async () => {
+  const { tilesAround } = await import('../js/tiles.js');
+  assert.deepEqual(tilesAround({ lat: 51.5, lng: -0.12 }, 0), [[14, 8186, 5448]]);
+  assert.ok(tilesAround({ lat: 51.5, lng: -0.12 }, 1000).length <= 9);
+  const across = tilesAround({ lat: 0, lng: 180 }, 1000).map(([, x]) => x);
+  assert.ok(across.includes(0) && across.includes(16383), 'works across the date line');
+});
+
 test('Android heading: flat, tilted, rolled, upright and sideways', () => {
   close(headingFromAngles(0, 0, 0), 0, 0.01);
   close(headingFromAngles(270, 0, 0), 90, 0.01); // alpha counts anticlockwise
