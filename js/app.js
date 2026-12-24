@@ -5,7 +5,7 @@ import {
 } from './geo.js';
 import {
   clearFriendSpot, clearSpot, forgetLastSpot, loadFriendSpot, loadLastSpot, loadSpot,
-  isSpotStored, onSpotChangedElsewhere, saveFriendSpot, saveSpot,
+  isEverythingStored, isSpotStored, onSpotChangedElsewhere, saveFriendSpot, saveSpot,
 } from './storage.js';
 import { CODE_RANGE_M, cleanCode, makeCode, makeLink, readCode, readLink } from './share.js';
 import { createArrowCheck } from './arrowcheck.js';
@@ -45,12 +45,19 @@ function showScreen(name) {
   $('picture').hidden = !['start', 'saving'].includes(name);
   $('backdrop').hidden = !['saved', 'share', 'received'].includes(name);
   $('go-home').hidden = name !== 'finding';
+  $('send-from-map').hidden = name !== 'finding';
 }
 
 // ---------- Maps behind the simple screens ----------
 
 let place = null;
+let updateReady = false; // a newer Ping has been downloaded
 async function showStart() {
+  if (updateReady && isEverythingStored()) {
+    history.replaceState('main-screen', ''); // so it opens here, not on the map
+    location.reload();
+    return;
+  }
   showScreen('start');
   const mine = loadSpot();
   const friend = loadFriendSpot();
@@ -178,8 +185,16 @@ $('guide-me').onclick = () => {
 // ---------- Sending your location ----------
 
 let sharing = null;
+let resume = null; // what they were being guided to, to go back to afterwards
+
+function finishSharing() {
+  if (resume) startFinding(resume.spot, resume.kind);
+  else showStart();
+}
 
 async function sendMyLocation() {
+  resume = finding && { spot: finding.spot, kind: finding.kind };
+  endFinding();
   try {
     const best = await readPosition('Finding where you are…');
     sharing = { lat: best.lat, lng: best.lng, accuracy: best.accuracy, savedAt: Date.now() };
@@ -193,7 +208,7 @@ async function sendMyLocation() {
     showSpotBehind(sharing, $('share-sheet').offsetHeight + 40, 'You');
   } catch (error) {
     if (!error?.problem) throw error;
-    showStart();
+    finishSharing();
     explainNoPosition("Can't find where you are", error.problem);
   }
 }
@@ -219,7 +234,8 @@ async function sendLink() {
 
 $('send').onclick = sendMyLocation;
 $('share-link').onclick = sendLink;
-$('share-done').onclick = () => showStart();
+$('send-from-map').onclick = sendMyLocation;
+$('share-done').onclick = finishSharing;
 
 // ---------- Getting a friend's location ----------
 
@@ -244,7 +260,6 @@ $('received-go').onclick = () => {
   compass.start(); // must happen directly in this tap, for iPhone permission
   clearLink();
   saveFriendSpot(received);
-  keepMapAround(received);
   startFinding(received, 'friend');
 };
 $('received-no').onclick = () => { clearLink(); showStart(); };
@@ -383,6 +398,7 @@ function startFinding(spot, kind = 'mine') {
   map?.setSpotLabel(kind === 'mine' ? 'Your spot' : 'Friend');
   map?.setCovered(coveredByCard());
   map?.show(spot, null);
+  keepMapAround(spot); // does nothing if it's already kept
   followLocation();
   compass.start(); // on iPhone this may answer 'needs-tap'
   keepScreenOn();
@@ -412,8 +428,7 @@ function followLocation() {
   });
 }
 
-/** Back to the main screen. Doesn't clear anything. */
-function stopFinding() {
+function endFinding() {
   finding?.stop();
   finding = null;
   justSaved = null;
@@ -422,6 +437,11 @@ function stopFinding() {
   $('confirm-back').close();
   screenLock?.release().catch(() => {});
   screenLock = null;
+}
+
+/** Back to the main screen. Doesn't clear anything. */
+function stopFinding() {
+  endFinding();
   showStart();
 }
 
@@ -623,7 +643,9 @@ setInterval(requestDraw, 5000); // keeps "Saved 5 minutes ago" up to date
 watchConnection((working) => {
   online = working;
   $('no-signal').hidden = online;
-  if (online) map?.retryGaps();
+  if (!online) return;
+  map?.retryGaps();
+  if (finding) keepMapAround(finding.spot);
 });
 $('no-signal').onclick = () => showMessage(
   'No internet right now',
@@ -632,7 +654,25 @@ $('no-signal').onclick = () => showMessage(
 $('open-help').onclick = () => openHelp();
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  const opened = Date.now();
+  let touched = false;
+  for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => { touched = true; }, { once: true });
+
+  // A newer version has taken over. Switch to it now if they've only just opened
+  // Ping, otherwise next time they're on the main screen. Never mid-journey.
+  const updating = Boolean(navigator.serviceWorker.controller); // false on the very first visit
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!updating || updateReady) return;
+    updateReady = true;
+    const justOpened = !touched && Date.now() - opened < 20000;
+    if (justOpened && isEverythingStored()) location.reload();
+  });
+  navigator.serviceWorker.register('./sw.js').then((registration) => {
+    // Home Screen apps can stay open for days, so look again when they return.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') registration.update().catch(() => {});
+    });
+  }).catch(() => {});
   navigator.serviceWorker.ready.then(() => { $('offline-ready').hidden = false; });
 }
 
@@ -650,8 +690,11 @@ loadLastSpot(); // deletes it if it's over a day old
 if (!openLink()) {
   const mine = loadSpot();
   const friend = loadFriendSpot();
+  const wantsMain = history.state === 'main-screen';
+  if (wantsMain) history.replaceState(null, '');
   // With one spot, go straight to it. With two, let them choose.
-  if (mine && !friend) startFinding(mine);
+  if (wantsMain) showStart();
+  else if (mine && !friend) startFinding(mine);
   else if (friend && !mine) startFinding(friend, 'friend');
   else showStart();
 }

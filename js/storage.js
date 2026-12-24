@@ -30,6 +30,9 @@ const memory = new Map();
 /** False if your own spot will be lost when the page closes. */
 export const isSpotStored = () => !memory.has(KEY);
 
+/** False if anything would be lost by reloading the page. */
+export const isEverythingStored = () => memory.size === 0;
+
 function load(key) {
   if (memory.has(key)) return validSpot(memory.get(key));
   try {

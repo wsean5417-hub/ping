@@ -85,6 +85,8 @@ header { display: flex; align-items: center; gap: 10px; padding: 12px 0; positio
   box-shadow: var(--shadow);
 }
 .round svg { width: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+#send-from-map.round { display: flex; align-items: center; justify-content: center; gap: 6px; width: auto; padding: 0 14px; border-radius: 24px; font-size: min(1rem, 22px); }
+#send-from-map svg { width: 20px; }
 #no-signal { background: var(--warn); color: var(--warn-ink); }
 
 /* ---------- Simple screens ---------- */

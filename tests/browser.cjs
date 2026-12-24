@@ -9,14 +9,19 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 const SPOT = { latitude: 51.5, longitude: -0.12, accuracy: 4 };
 const north = (m, accuracy = 5) => ({ ...SPOT, latitude: SPOT.latitude + m / 111195, accuracy });
 
-const server = http.createServer((q, r) => {
+// The pretend website. bump: pretend a newer version has been published.
+const makeServer = (site = { bump: 0 }) => http.createServer((q, r) => {
   let f = decodeURIComponent(q.url.split('?')[0]).replace(/^\/ping/, '');
   if (f.endsWith('/')) f += 'index.html';
   fs.readFile(path.join(ROOT, f), (e, d) => {
+    if (site.bump && f.endsWith('sw.js')) d = String(d).replace(/VERSION = (\d+)/, (_, n) => `VERSION = ${+n + site.bump}`);
+    if (site.bump && f.endsWith('index.html')) d = String(d).replace('<title>Ping', '<title>New Ping');
     r.writeHead(e ? 404 : 200, { 'content-type': TYPES[path.extname(f)] || 'text/plain' });
     r.end(d);
   });
 });
+
+const server = makeServer();
 
 const until = async (what, fn, ms = 9000) => {
   const end = Date.now() + ms;
@@ -35,7 +40,7 @@ const until = async (what, fn, ms = 9000) => {
   const browser = await chromium.launch();
   const tile = fs.readFileSync(path.join(__dirname, 'map-tile.pbf')); // a real one, reused everywhere
 
-  async function phone(device, { init, geo = true, dark = false } = {}) {
+  async function phone(device, { init, geo = true, dark = false, address = url } = {}) {
     const ctx = await browser.newContext({
       ...devices[device], defaultBrowserType: undefined, colorScheme: dark ? 'dark' : 'light',
       geolocation: SPOT, permissions: [...(geo ? ['geolocation'] : []), 'accelerometer', 'gyroscope', 'magnetometer'],
@@ -58,7 +63,7 @@ const until = async (what, fn, ms = 9000) => {
     if (init) await ctx.addInitScript(init);
     const page = await ctx.newPage();
     page.on('pageerror', (e) => { console.error('PAGE ERROR', e); process.exitCode = 1; });
-    await page.goto(url);
+    await page.goto(address);
     const text = (id) => page.locator(`#${id}`).innerText();
     const shot = (n) => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/${n}.png` });
     return { ctx, page, state, text, shot, seen: (id) => page.locator(`#${id}`).isVisible() };
@@ -264,6 +269,44 @@ const until = async (what, fn, ms = 9000) => {
     await ctx.close();
   });
 
+  // ---------- A new version is published ----------
+  scenarios.push(async () => {
+    const site = { bump: 0 };
+    const other = makeServer(site);
+    await new Promise((r) => other.listen(0, r));
+    const { ctx, page, text, seen, state } = await phone('Pixel 7', { address: `http://localhost:${other.address().port}/ping/` });
+    const isNew = async (n) => (await page.title()) === 'New Ping' &&
+      page.evaluate(async (v) => (await caches.keys()).filter((k) => k.startsWith('ping-app-')).length === 1, n);
+    await until('first visit is ready', () => seen('offline-ready'));
+    site.bump = 1;
+    await page.reload();
+    await until('updates itself just after opening', isNew);
+
+    // Guided, and touched: must not be interrupted.
+    await page.evaluate(() => localStorage.setItem('ping.spot.v1', JSON.stringify({ lat: 51.5, lng: -0.12, accuracy: 6, savedAt: Date.now() })));
+    await page.reload();
+    await until('guiding', () => seen('distance'));
+    await until('map near an older spot is kept', async () => page.evaluate(async () =>
+      (await (await caches.open('ping-map-v1')).keys()).filter((k) => k.url.includes('/14/')).length >= 4));
+    await page.click('#open-help');
+    await page.click('#close-help');
+    await page.evaluate(() => { window.sameVisit = true; });
+    site.bump = 2;
+    await page.evaluate(async () => {
+      const changed = new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r));
+      await (await navigator.serviceWorker.getRegistration()).update();
+      await changed;
+    });
+    await page.waitForTimeout(500);
+    assert.ok(await page.evaluate(() => window.sameVisit), 'not interrupted while guiding');
+    await page.click('#go-home');
+    await until('switches on the way to the main screen', async () => (await page.evaluate(() => !window.sameVisit)) && (await seen('to-my-spot')));
+    assert.ok(state.tiles > 0);
+    await ctx.close();
+    other.closeAllConnections();
+    other.close();
+  });
+
   // ---------- Sending your location to a friend ----------
   scenarios.push(async () => {
     const a = await phone('Pixel 7', {
@@ -271,6 +314,13 @@ const until = async (what, fn, ms = 9000) => {
         if (!localStorage.getItem('ping.spot.v1')) localStorage.setItem('ping.spot.v1', JSON.stringify({ lat: 51.6, lng: -0.12, accuracy: 6, savedAt: Date.now(), note: 'SECRET 99' }));`,
     });
     await until('own spot opens straight away', () => a.seen('distance'));
+    await a.page.click('#send-from-map');
+    await until('can send from the map screen', () => a.seen('share-code'));
+    await a.page.click('#share-done');
+    await until('then carries on guiding', async () => (await a.seen('distance')) && (await a.text('spot-note')) === 'SECRET 99');
+    await a.page.click('#send-from-map');
+    await a.page.click('#cancel-saving');
+    await until('cancelling carries on too', () => a.seen('distance'));
     await a.page.click('#go-home');
     await until('home offers the way back, not a new spot', async () => (await a.seen('to-my-spot')) && !(await a.seen('remember')));
     await a.page.waitForTimeout(700);

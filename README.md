@@ -14,7 +14,8 @@ it has been opened online.
 ## Changing the app
 
 After changing any file, increase `VERSION` in `sw.js` by one, or phones will
-keep the old copy. The new version appears the *second* time Ping is opened.
+keep the old copy. Ping switches to the new version a few seconds after it is
+opened, or next time the main screen shows, but never while guiding someone.
 A new file must also be added to the list in `sw.js` (not the pictures in
 `places/`: phones keep those once seen. If you change one, increase the number
 in `ping-places-v1` in both `sw.js` and `js/places.js`).
