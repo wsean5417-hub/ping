@@ -47,6 +47,10 @@
       <div class="sheet">
         <h1>Save where you are. Find your way back.</h1>
         <p id="offline-ready" class="quiet" hidden>✓ Ready to work without signal</p>
+        <div id="last-spot" class="row" hidden>
+          <button id="bring-back">Bring back last spot</button>
+          <button id="forget-last" aria-label="Delete the last spot for good">Delete</button>
+        </div>
       </div>
       <p id="place" class="tag"></p>
     </section>
@@ -110,6 +114,7 @@
 
       <div id="actions">
         <button id="recentre" hidden>Show both</button>
+        <a id="directions" class="button" target="_blank" rel="noopener noreferrer">Directions</a>
         <button id="back" class="done">I'm back</button>
       </div>
     </section>
@@ -125,7 +130,7 @@
 
   <dialog id="confirm-back">
     <h2>Are you back?</h2>
-    <p>Ping will forget this spot and any note, ready for the next one.</p>
+    <p>This clears your spot and note. You can bring them back for the next 24 hours.</p>
     <button id="back-yes" class="big done">Yes, I'm back</button>
     <button id="back-no" class="big">Not yet</button>
   </dialog>
@@ -169,6 +174,7 @@
       <div data-phone="android">
         <p><b>No arrow on Android?</b> In Chrome, tap the small symbol left of the web address, then <b>Permissions</b>, and allow <b>Motion sensors</b>. Some phones have no compass.</p>
       </div>
+      <p><b>"Arrow may be wrong"?</b> The compass disagrees with the way you're walking. Point the top of the phone where you're going. If the message stays, follow the map.</p>
       <p>You can always use the map instead. Drag it to look around, or pinch to zoom. Walk so the blue dot moves towards the yellow pin.</p>
     </details>
     <details id="help-offline">
@@ -184,10 +190,11 @@
     </details>
     <details>
       <summary>Good to know</summary>
+      <p>The arrow points in a straight line. If something is in the way, tap <b>Directions</b> for a walking route. This needs internet, and shares your spot's location (never your note) with Apple or Google Maps.</p>
       <p>Phones can't tell which floor you're on, so add it as a note. Ping shows it while you walk back.</p>
       <p>Use Ping for anything you need to get back to: friends, your car, your tent. It remembers the place, so it won't know if they move.</p>
       <p>Keep Ping open while you walk. It catches up when you come back to it.</p>
-      <p>Your spot and note stay on this phone. The map comes from OpenStreetMap, which can see roughly which area you look at.</p>
+      <p>Your spot and note stay on this phone. After you tap <b>I'm back</b>, Ping keeps them for a day in case it was a mistake, unless you tap <b>Delete</b>. The map comes from OpenStreetMap, which can see roughly which area you look at.</p>
     </details>
     <button id="close-help" class="big primary">Close</button>
   </dialog>

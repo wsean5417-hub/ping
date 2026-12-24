@@ -25,6 +25,7 @@ in `ping-places-v1` in both `sw.js` and `js/places.js`).
 | `js/app.js` | Which screen shows and what happens on each tap |
 | `js/location.js` | GPS |
 | `js/compass.js` | Compass, including iPhone permission |
+| `js/arrowcheck.js` | Warns when the compass disagrees with the way you walk |
 | `js/geo.js` | Distance, direction and wording |
 | `js/storage.js` | Remembering the spot |
 | `js/map.js` | Backup map |

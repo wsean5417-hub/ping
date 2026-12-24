@@ -1,9 +1,11 @@
 // Everything to do with GPS.
-// A reading is { lat, lng, accuracy, at }. Accuracy is in metres.
+// A reading is { lat, lng, accuracy, at, course, speed }. Accuracy is in metres.
+// course (degrees from true north) and speed (metres a second) may be null.
 // Problems are one of: 'insecure', 'unsupported', 'denied', 'unavailable'.
 
 const GPS_OPTIONS = { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 };
 const RESTART_AFTER_MS = 20000;
+const numberOrNull = (n) => (Number.isFinite(n) ? n : null);
 
 function blockedReason() {
   if (!window.isSecureContext) return 'insecure';
@@ -38,6 +40,8 @@ export function watchLocation({ onReading, onProblem }) {
           lng: coords.longitude,
           accuracy: coords.accuracy,
           at: Date.now(),
+          course: numberOrNull(coords.heading),
+          speed: numberOrNull(coords.speed),
         });
       },
       (error) => {

@@ -3,13 +3,16 @@ import {
   bearingBetween, directionWord, distanceBetween, errorRange,
   formatMetres, proximity, timeAgo, turnWords, wrap180,
 } from './geo.js';
-import { clearSpot, loadSpot, onSpotChangedElsewhere, saveSpot } from './storage.js';
+import {
+  clearSpot, forgetLastSpot, loadLastSpot, loadSpot, onSpotChangedElsewhere, saveSpot,
+} from './storage.js';
+import { createArrowCheck } from './arrowcheck.js';
 import { takeBestReading, watchLocation } from './location.js';
 import { createCompass } from './compass.js';
 import { createBackdrop, createMap } from './map.js';
 import { keepPicture, nextPlace, pictureUrl } from './places.js';
 import { watchConnection } from './net.js';
-import { openHelp } from './help.js';
+import { isIphone, openHelp } from './help.js';
 import magnetic from '../vendor/magvar.js';
 
 const POOR_ACCURACY_M = 30;
@@ -37,6 +40,7 @@ function showScreen(name) {
 let place = null;
 async function showStart() {
   showScreen('start');
+  $('last-spot').hidden = !loadLastSpot();
   // A different famous place each time. Say where it is, so nobody thinks
   // Ping has got their location wrong.
   const next = await nextPlace(place);
@@ -174,7 +178,7 @@ $('note-cancel').onclick = () => $('note-editor').close();
 // startFinding() accepts any spot (see validSpot in storage.js). A spot sent by
 // a friend could be passed in here later without changing anything below.
 
-let finding = null; // { spot, stop, here, problem, near }
+let finding = null; // { spot, stop, here, problem, near, arrowCheck }
 let heading = null; // degrees from magnetic north
 let compassStatus = null;
 let map; // made the first time it's needed
@@ -190,8 +194,9 @@ const compass = createCompass({
 
 function startFinding(spot) {
   finding?.stop();
-  finding = { spot, stop: () => {}, here: null, problem: null, near: false };
+  finding = { spot, stop: () => {}, here: null, problem: null, near: false, arrowCheck: createArrowCheck() };
   showNote(spot);
+  $('directions').href = directionsUrl(spot);
   showScreen('finding');
   if (map === undefined) {
     map = createMap($('map'), (moved) => { $('recentre').hidden = !moved; });
@@ -212,6 +217,8 @@ function followLocation() {
     onReading(reading) {
       current.here = reading;
       current.problem = null;
+      const pointing = compassStatus === 'on' && heading !== null;
+      current.arrowCheck.add(reading, pointing ? heading + magneticOffset(reading) : null);
       map?.show(current.spot, reading);
       requestDraw();
     },
@@ -289,7 +296,10 @@ function drawDial(place, bearing, here) {
   const blocked = compassStatus === 'denied';
   const needsTap = (blocked || compassStatus === 'needs-tap') && place !== 'near';
   const showArrow = arrowWorks && bearing !== null && place !== 'near';
+  const arrowWrong = finding.arrowCheck.isWrong();
   $('arrow').toggleAttribute('hidden', !showArrow);
+  $('arrow').classList.toggle('doubtful', arrowWrong || compassStatus === 'shaky');
+  $('directions').hidden = place === 'near';
   $('turn-on-arrow').hidden = !needsTap;
   setText('turn-on-arrow', blocked ? 'Arrow blocked. Fix it' : 'Turn on the arrow');
 
@@ -306,9 +316,9 @@ function drawDial(place, bearing, here) {
     const relative = wrap180(bearing - trueHeading);
     arrowAngle += wrap180(relative - arrowAngle); // always turn the short way
     $('arrow').style.transform = `rotate(${arrowAngle.toFixed(1)}deg)`;
-    below = compassStatus === 'shaky'
-      ? 'Compass unsure: move your phone in a figure of eight'
-      : turnWords(relative);
+    if (arrowWrong) below = 'Arrow may be wrong. Follow the map.';
+    else if (compassStatus === 'shaky') below = 'Compass unsure: move your phone in a figure of eight';
+    else below = turnWords(relative);
   } else {
     inDial = `Head ${directionWord(bearing)}`;
     below = {
@@ -341,7 +351,33 @@ $('find-how').onclick = () => openHelp('location');
 
 $('back').onclick = () => $('confirm-back').showModal();
 $('back-no').onclick = () => $('confirm-back').close();
-$('back-yes').onclick = () => { clearSpot(); stopFinding(); };
+$('back-yes').onclick = () => { clearSpot(finding.spot); stopFinding(); };
+
+$('bring-back').onclick = () => {
+  const spot = loadLastSpot();
+  if (!spot) { // it expired while the page was open
+    $('last-spot').hidden = true;
+    return;
+  }
+  compass.start(); // needs to be in this tap, for iPhone permission
+  if (saveSpot(spot)) forgetLastSpot();
+  startFinding(spot);
+};
+$('forget-last').onclick = () => { forgetLastSpot(); $('last-spot').hidden = true; };
+
+// ---------- Walking directions, in the phone's own maps app ----------
+
+function directionsUrl({ lat, lng }) {
+  const to = `${lat.toFixed(6)},${lng.toFixed(6)}`;
+  return isIphone
+    ? `https://maps.apple.com/?daddr=${to}&dirflg=w`
+    : `https://www.google.com/maps/dir/?api=1&destination=${to}&travelmode=walking`;
+}
+$('directions').onclick = (event) => {
+  if (online !== false) return;
+  event.preventDefault();
+  showMessage('Directions need internet', 'You have no internet right now. Follow the arrow and distance instead.');
+};
 
 // ---------- Map ----------
 
@@ -357,6 +393,8 @@ new ResizeObserver(() => {
 
 // ---------- Screen, signal and offline ----------
 
+let online = null; // null until first checked
+
 // Stop the phone dimming while walking. Not every phone supports this.
 let screenLock = null;
 async function keepScreenOn() {
@@ -369,7 +407,8 @@ document.addEventListener('visibilitychange', keepScreenOn);
 
 setInterval(requestDraw, 5000); // keeps "Saved 5 minutes ago" up to date
 
-watchConnection((online) => {
+watchConnection((working) => {
+  online = working;
   $('no-signal').hidden = online;
   if (online) map?.retryGaps();
 });
@@ -391,6 +430,7 @@ onSpotChangedElsewhere((spot) => {
   else if (finding) stopFinding();
 });
 
+loadLastSpot(); // deletes it if it's over a day old
 const saved = loadSpot();
 if (saved) startFinding(saved);
 else showStart();

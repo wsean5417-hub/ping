@@ -142,6 +142,9 @@ const until = async (what, fn, ms = 9000) => {
       return ['.pin-here', '.pin-spot'].every((c) =>
         box(`#map ${c}`).top > box('#card').bottom && box(`#map ${c}`).bottom < box('#actions').top);
     }), 'both pins are clear of the card and button');
+    await page.click('#directions');
+    await until('directions explain they need internet', async () => (await text('message-title')).includes('need internet'));
+    await page.click('#message-ok');
     await page.click('#no-signal');
     await shot('6-no-signal-message');
     await page.click('#message-ok');
@@ -160,15 +163,27 @@ const until = async (what, fn, ms = 9000) => {
     await page.click('#back');
     await page.click('#back-no');
     assert.ok(await seen('distance'));
+    assert.equal(await page.getAttribute('#directions', 'href'),
+      'https://www.google.com/maps/dir/?api=1&destination=51.500000,-0.120000&travelmode=walking');
     await page.click('#back');
     await shot('8-confirm');
     await page.click('#back-yes');
     await until('back to start', () => seen('remember'));
+    await until('offers the last spot', () => seen('bring-back'));
+    await page.click('#bring-back');
+    await until('brings back the spot and note', async () => (await text('spot-note')) === 'Floor 3, door code 4821 <b>');
+    await page.click('#back');
+    await page.click('#back-yes');
+    await page.reload();
+    await until('last spot survives a reload', () => seen('bring-back'));
+    await shot('8.5-bring-back');
+    await page.click('#forget-last');
+    assert.equal(await seen('bring-back'), false);
     await page.reload();
     await ctx.setOffline(true);
     state.down = true;
     await page.reload();
-    await until('stays forgotten after reload', () => seen('remember'));
+    await until('stays forgotten after reload', async () => (await seen('remember')) && !(await seen('bring-back')));
     await until('famous street shows offline', pictureLoads);
     await ctx.setOffline(false);
     state.down = false;
@@ -196,6 +211,25 @@ const until = async (what, fn, ms = 9000) => {
     await page.fill('#note', '');
     await page.click('#note-save');
     await until('empty note leaves just the pencil', async () => (await seen('add-note')) && !(await seen('spot-note')));
+    await ctx.close();
+  });
+
+  // ---------- Compass fooled by metal ----------
+  scenarios.push(async () => {
+    const { ctx, page, text, shot } = await phone('Pixel 7', {
+      init: "localStorage.setItem('ping.spot.v1', JSON.stringify({ lat: 51.5, lng: -0.12, accuracy: 6, savedAt: Date.now() }));" +
+        "localStorage.setItem('ping.last.v1', JSON.stringify({ clearedAt: Date.now() - 25 * 3600000, spot: { lat: 1, lng: 1, accuracy: 1, savedAt: 1, note: 'old' } }));",
+    });
+    assert.equal(await page.evaluate(() => localStorage.getItem('ping.last.v1')), null, 'day-old spot is deleted');
+    await ctx.setGeolocation(north(-300));
+    await turnAndroid(page, 90); // compass says west...
+    let at = -300; // ...but walking north
+    const walking = setInterval(() => ctx.setGeolocation(north(at += 1.5)).catch(() => {}), 1000);
+    await until('warns that the arrow may be wrong', async () => (await text('turn')).includes('may be wrong'), 25000);
+    await shot('17-wrong-arrow');
+    await turnAndroid(page, 0); // compass recovers
+    await until('warning clears when the compass agrees', async () => (await text('turn')) === 'Straight ahead', 25000);
+    clearInterval(walking);
     await ctx.close();
   });
 
@@ -229,6 +263,7 @@ const until = async (what, fn, ms = 9000) => {
     await ctx.setGeolocation(north(-300));
     await until('iPhone shows Turn on the arrow', () => seen('turn-on-arrow'));
     await until('time since saved', async () => (await text('saved-ago')) === 'Saved 25 minutes ago');
+    assert.ok((await page.getAttribute('#directions', 'href')).startsWith('https://maps.apple.com/?daddr=51.500000,-0.120000'));
     await until('300 m', async () => (await text('distance')) === '300 m');
     const fits = () => page.evaluate(() => {
       const d = document.querySelector('#distance');

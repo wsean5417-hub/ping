@@ -51,6 +51,34 @@ test('spots saved before notes existed still work', async () => {
   assert.equal(validSpot({ ...old, lat: 'x' }), null);
 });
 
+test('wrong-arrow check', async () => {
+  const { createArrowCheck } = await import('../js/arrowcheck.js');
+  // Walks north for a while, one GPS reading a second.
+  const walk = (facing, { speed = 1.3, native = true, seconds = 20, check = createArrowCheck(), start = 0 } = {}) => {
+    for (let i = 0; i <= seconds; i++) {
+      check.add({
+        lat: 51.5 + ((start + i) * speed) / 111195, lng: 0, accuracy: 6, at: (start + i) * 1000,
+        course: native ? 0 : null, speed: native ? speed : null,
+      }, typeof facing === 'function' ? facing(i) : facing);
+    }
+    return check;
+  };
+  const wrong = (check, s = 20) => check.isWrong(s * 1000);
+  assert.equal(wrong(walk(10)), false);
+  assert.equal(wrong(walk(350)), false);
+  assert.equal(wrong(walk(120)), true);
+  assert.equal(wrong(walk(120, { native: false })), true, 'works without course from the phone');
+  assert.equal(wrong(walk(5, { native: false })), false);
+  assert.equal(wrong(walk(120, { seconds: 5 }), 5), false, 'needs time to be sure');
+  assert.equal(wrong(walk(120, { speed: 0.2 })), false, 'ignores standing still');
+  assert.equal(wrong(walk(120, { speed: 14 })), false, 'ignores vehicles');
+  assert.equal(wrong(walk(null)), false, 'no compass, no opinion');
+  assert.equal(wrong(walk((i) => (i % 4 ? 5 : 170))), false, 'a glance around is fine');
+  const check = walk(120);
+  assert.equal(wrong(walk(0, { check, start: 21 }), 41), false, 'clears once it agrees');
+  assert.equal(walk(120).isWrong(90000), false, 'old warnings fade');
+});
+
 test('Android heading: flat, tilted, rolled, upright and sideways', () => {
   close(headingFromAngles(0, 0, 0), 0, 0.01);
   close(headingFromAngles(270, 0, 0), 90, 0.01); // alpha counts anticlockwise

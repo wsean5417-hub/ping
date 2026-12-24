@@ -2,7 +2,7 @@
 //
 // IMPORTANT: after changing ANY file, increase VERSION by one. Phones keep
 // using the old copy until this number changes.
-const VERSION = 9;
+const VERSION = 10;
 
 const APP_CACHE = `ping-app-${VERSION}`;
 const TILE_CACHE = 'ping-tiles-v1'; // same name as in js/map.js
@@ -12,6 +12,7 @@ const APP_FILES = [
   './style.css',
   './manifest.webmanifest',
   './js/app.js',
+  './js/arrowcheck.js',
   './js/compass.js',
   './js/geo.js',
   './js/help.js',

@@ -1,6 +1,8 @@
 // Remembers the saved spot on this phone, even after the page is closed.
 
 const KEY = 'ping.spot.v1';
+const LAST_KEY = 'ping.last.v1';
+const KEEP_LAST_MS = 24 * 60 * 60 * 1000;
 
 const isNumber = (n) => typeof n === 'number' && Number.isFinite(n);
 
@@ -41,10 +43,32 @@ export function saveSpot(spot) {
   }
 }
 
-export function clearSpot() {
+/** Clears the spot, keeping a copy for a day in case it was a mistake. */
+export function clearSpot(spot) {
+  try {
+    if (spot) localStorage.setItem(LAST_KEY, JSON.stringify({ spot, clearedAt: Date.now() }));
+  } catch { /* no room for a copy */ }
   try {
     localStorage.removeItem(KEY);
   } catch { /* nothing stored, nothing to clear */ }
+}
+
+/** The spot cleared within the last day, or null. Older ones are deleted. */
+export function loadLastSpot() {
+  try {
+    const last = JSON.parse(localStorage.getItem(LAST_KEY));
+    if (!last) return null;
+    const age = Date.now() - last.clearedAt;
+    if (age >= 0 && age < KEEP_LAST_MS) return validSpot(last.spot);
+    forgetLastSpot();
+  } catch { /* unreadable, same as none */ }
+  return null;
+}
+
+export function forgetLastSpot() {
+  try {
+    localStorage.removeItem(LAST_KEY);
+  } catch { /* nothing stored */ }
 }
 
 /** Runs the callback if the spot changes in another tab. */

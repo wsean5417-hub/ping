@@ -1,6 +1,6 @@
 // The help window, and working out which phone's instructions to show.
 
-const isIphone = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+export const isIphone = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isAndroid = /Android/.test(navigator.userAgent);
 
