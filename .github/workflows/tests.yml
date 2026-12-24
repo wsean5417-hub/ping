@@ -12,6 +12,7 @@ defaults:
     shell: bash # stops if any part of a "|" fails
 env:
   PLAYWRIGHT: 1.63.0
+  PATIENCE: 3 # GitHub's computers are slower
   SHOTS: ${{ github.workspace }}/screenshots
 
 jobs:
@@ -20,8 +21,8 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 20
     steps: &steps
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 22 }
       - name: Get ready
         run: |
@@ -30,17 +31,24 @@ jobs:
           npx playwright install --with-deps ${{ github.job == 'safari' && 'webkit' || 'chromium' }}
           npm ci --prefix server
       - name: Ping itself
-        run: ${{ github.job == 'safari' && 'node tests/safari.cjs' || 'npm test' }} 2>&1 | tee -a log.txt
+        run: ${{ github.job == 'safari' && 'node tests/safari.cjs' || 'npm test' }} 2>&1 | tee ping.txt
       - name: Live sharing
         if: ${{ !cancelled() }}
-        run: ENGINE=${{ github.job == 'safari' && 'webkit' || 'chromium' }} node tests/live.cjs 2>&1 | tee -a log.txt
+        run: ENGINE=${{ github.job == 'safari' && 'webkit' || 'chromium' }} node tests/live.cjs 2>&1 | tee live.txt
       - name: Live sharing service
         if: ${{ !cancelled() && github.job == 'chrome' }}
-        run: npm test --prefix server 2>&1 | tee -a log.txt
+        run: npm test --prefix server 2>&1 | tee service.txt
       - name: Say what went wrong
         if: failure()
-        run: grep -vE '^(ok|✔)' log.txt | tail -n 25 | cut -c1-300 | while read -r line; do echo "::error::$line"; done
-      - uses: actions/upload-artifact@v4
+        run: |
+          for log in ping live service; do
+            [ -f "$log.txt" ] || continue
+            tail -n 3 "$log.txt" | sed "s/^/last lines of $log: /"
+            text=$(grep -E 'FAILED|PAGE ERROR|BLOCKED|Error|expected|actual|\.cjs:[0-9]+|^not ok' "$log.txt" | head -n 25 | cut -c1-400)
+            text=${text//'%'/'%25'}; text=${text//$'\n'/'%0A'}
+            [ -z "$text" ] || echo "::error title=$log::$text"
+          done
+      - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}
         with: { name: "screenshots-${{ github.job }}", path: screenshots, retention-days: 7 }
   chrome:

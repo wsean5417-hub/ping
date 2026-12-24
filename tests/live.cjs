@@ -14,7 +14,7 @@ const REAL = Boolean(process.env.REAL);
 const url = REAL ? 'https://wsean5417-hub.github.io/ping/' : `http://localhost:${SITE_PORT}/ping/`;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, fn, ms = 12000) => {
-  const end = Date.now() + ms;
+  const end = Date.now() + ms * Number(process.env.PATIENCE || 1);
   let last;
   while (Date.now() < end) {
     last = await fn().catch((e) => e.message);

@@ -24,7 +24,7 @@ const makeServer = (site = { bump: 0 }) => http.createServer((q, r) => {
 const server = makeServer();
 
 const until = async (what, fn, ms = 9000) => {
-  const end = Date.now() + ms;
+  const end = Date.now() + ms * Number(process.env.PATIENCE || 1);
   let last;
   while (Date.now() < end) {
     last = await fn().catch((e) => e.message);
