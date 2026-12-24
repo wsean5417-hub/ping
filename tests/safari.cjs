@@ -30,6 +30,9 @@ const until = async (what, fn, ms = 20000) => {
 
 // Only the parts a computer doesn't have: the compass, and being asked to allow it.
 const COMPASS = `
+  // Playwright's pretend iPhone can say its screen is turned when it's upright. Real ones say 0.
+  window.toldAngle = screen.orientation?.angle;
+  if (screen.orientation) Object.defineProperty(screen.orientation, 'angle', { configurable: true, get: () => window.angle ?? 0 });
   window.DeviceOrientationEvent ??= class extends Event {};
   window.asked = 0;
   DeviceOrientationEvent.requestPermission = () => {
@@ -111,6 +114,11 @@ const COMPASS = `
       assert.ok((await page.evaluate(() => window.asked)) >= 1, 'asked to use the compass');
       await page.evaluate(() => window.face(180));
       await until('facing south: straight ahead', async () => (await text('turn')) === 'Straight ahead');
+      console.log('# upright, this browser said the screen was turned by', await page.evaluate(() => `${window.toldAngle}, or ${window.orientation}; ${screen.orientation?.type}`));
+      await page.evaluate(() => { window.angle = 90; });
+      await until('allows for the screen being turned sideways', async () => (await text('turn')) === 'Turn left');
+      await page.evaluate(() => { window.angle = 0; });
+      await until('and back upright', async () => (await text('turn')) === 'Straight ahead');
       await until('map is drawn', () => mapDrawn(page));
       await shot('safari-2-finding');
       await page.reload();
@@ -187,7 +195,6 @@ const COMPASS = `
       await b.page.click('#code-go');
       await until('code finds the place', async () => /^About 2[45]\d m south of you/.test(await b.text('received-about')));
       await b.page.goto(link);
-      await b.page.reload();
       await until('link opens the place', () => b.seen('received-go'));
       await b.page.click('#received-go');
       await until('and guides there', async () => (await b.text('distance')) === '250 m');

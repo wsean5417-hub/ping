@@ -76,7 +76,14 @@ const site = http.createServer((q, r) => {
       page.on('pageerror', (e) => {
         if (REAL && /reading 'update'/.test(e.message)) return; // offline support is switched off for this test
         console.error('PAGE ERROR', e); process.exitCode = 1; });
-      page.on('console', (m) => { if (/Content Security Policy/.test(m.text())) { console.error(m.text()); process.exitCode = 1; } });
+      // Playwright adds a style of its own for each screenshot, which Ping's rules rightly block.
+      let taking = 0;
+      const screenshot = page.screenshot.bind(page);
+      page.screenshot = async (options) => {
+        taking++;
+        try { return await screenshot(options); } finally { setTimeout(() => { taking--; }, 300); }
+      };
+      page.on('console', (m) => { if (/Content Security Policy/.test(m.text()) && !(taking && /stylesheet/.test(m.text()))) { console.error(m.text()); process.exitCode = 1; } });
       await page.goto(address);
       return page;
     };
