@@ -57,10 +57,12 @@ function pin(className) {
   holder.style.zIndex = { 'pin-other': 1, 'pin-spot': 2, 'pin-here': 3 }[className];
   dot.append(label);
   holder.append(dot);
+  holder.setAttribute('role', 'img');
   const marker = lib ? new lib.Marker({ element: holder }) : null;
   return {
     setLabel(text) { // as plain text: it can be a name someone else typed
       label.textContent = text;
+      holder.setAttribute('aria-label', text);
     },
     setFaded(faded) { dot.classList.toggle('faded', faded); },
     moveTo(map, { lat, lng }) { marker.setLngLat([lng, lat]).addTo(map); },
@@ -127,9 +129,10 @@ export function createMap(container, onMoved = () => {}) {
     if (!map) return;
     scale = new lib.ScaleControl({ maxWidth: 70, unit: scaleUnit() });
     map.addControl(scale, 'bottom-left');
+    container.querySelector('.maplibregl-ctrl-scale')?.setAttribute('aria-hidden', 'true'); // easily mistaken for the distance
     // Only a finger or mouse has an originalEvent; our own moves don't.
     const byHand = (event) => { if (event.originalEvent) setMoved(true); };
-    map.on('dragstart', byHand);
+    map.on('movestart', byHand); // dragging, or the arrow keys
     map.on('zoomstart', byHand);
     container.addEventListener('wheel', () => setMoved(true), { passive: true });
     map.on('resize', () => { if (!resizing && !userMoved) fit(); });
@@ -249,7 +252,7 @@ export function createMap(container, onMoved = () => {}) {
  * people: [{ label, lat, lng, me }]. onMoved() when the place has changed.
  * Returns null if this phone can't draw maps.
  */
-export function createPicker(container, centre, people, onMoved) {
+export function createPicker(container, centre, people, { onMoved, onTouched }) {
   const map = drawMap(container, centre, { zoom: 15.5 });
   if (!map) return null;
   for (const { label, me, ...place } of people) {
@@ -257,7 +260,8 @@ export function createPicker(container, centre, people, onMoved) {
     dot.setLabel(label);
     dot.moveTo(map, place);
   }
-  map.on('click', ({ lngLat }) => map.easeTo({ center: lngLat, duration: 300 }));
+  map.on('click', ({ lngLat }) => { onTouched(); map.easeTo({ center: lngLat, duration: 300 }); });
+  map.on('dragstart', onTouched);
   map.on('moveend', onMoved);
   map.getCanvas().setAttribute('aria-label', 'Map. Use the arrow keys to move the meeting point.');
   return {
@@ -266,6 +270,13 @@ export function createPicker(container, centre, people, onMoved) {
       return { lat, lng };
     },
     goTo({ lat, lng }) { map.easeTo({ center: [lng, lat], duration: 300 }); },
+    /** Move the place by this many metres. */
+    nudge(north, east) {
+      const { lat, lng } = map.getCenter();
+      map.jumpTo({ center: [lng + east / (111195 * Math.max(0.01, Math.cos((lat * Math.PI) / 180))), lat + north / 111195] });
+    },
+    /** How much of each edge is covered, so the middle is the middle of what's left. */
+    setCovered(edges) { map.setPadding(edges); },
     close() { map.remove(); },
   };
 }

@@ -41,7 +41,7 @@ test('wording', () => {
   assert.equal(geo.sayDistance(42.4), '42 metres');
   assert.equal(geo.roughDistance(4000), '4 km');
   geo.setUnits('feet');
-  assert.deepEqual([5, 42.4, 200, 400, 1609, 30000].map(geo.formatDistance), ['15 ft', '140 ft', '660 ft', '0.2 miles', '1 mile', '19 miles']);
+  assert.deepEqual([5, 42.4, 200, 400, 1609, 30000].map(geo.formatDistance), ['15 ft', '140 ft', '660 ft', '0.25 miles', '1 mile', '19 miles']);
   assert.equal(geo.sayDistance(200), '660 feet');
   assert.equal(geo.roughDistance(4000), '2.5 miles');
   geo.setUnits('metres');
@@ -179,7 +179,14 @@ test('spoken directions are calm, and repeat only when useful', async () => {
   at(72000, 'Turn left', 130);
   busy = false;
   at(72500, 'Turn left', 130);
-  assert.deepEqual(said, ['Turn right. 200 metres.', 'Straight ahead. 197 metres.', '140 metres. Straight ahead.', 'Turn left. 130 metres.']);
+  at(163000, 'Turn left', 130); // never silent for more than 90 seconds
+  guide.update({ words: 'Turn left', metres: 130, distance: '130 metres', extra: 'GPS is weak' }, 170000); // news, once
+  guide.update({ words: 'Straight ahead', metres: 130, distance: '130 metres', extra: 'GPS is weak' }, 180000);
+  guide.update({ words: 'Straight ahead', metres: 130, distance: '130 metres', extra: 'GPS is weak' }, 182000);
+  guide.reset();
+  at(182100, 'Straight ahead', 900); // a new target, in the same words
+  assert.deepEqual(said, ['Turn right. 200 metres.', 'Straight ahead. 197 metres.', '140 metres. Straight ahead.', 'Turn left. 130 metres.',
+    '130 metres. Turn left.', 'Turn left. 130 metres. GPS is weak.', 'Straight ahead. 130 metres.', 'Straight ahead. 900 metres.']);
 
   let signals = 0;
   const facing = createFacingSignal(() => { signals++; });

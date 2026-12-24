@@ -44,8 +44,8 @@ body {
 }
 h1, h2, h3, p { margin: 0; text-wrap: balance; }
 h1, h2, dialog p, .sheet p { max-width: 100%; overflow-wrap: anywhere; }
-h1 { font-size: 1.8rem; line-height: 1.15; font-weight: 700; letter-spacing: -.02em; }
-h2 { font-size: 1.5rem; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; }
+h1 { font-size: min(1.8rem, 13vw); line-height: 1.15; font-weight: 700; letter-spacing: -.02em; }
+h2 { font-size: min(1.5rem, 10vw); line-height: 1.2; font-weight: 700; letter-spacing: -.01em; }
 h3 { font-size: 1rem; }
 
 /* ---------- Buttons ---------- */
@@ -236,7 +236,8 @@ section > * { pointer-events: auto; }
 }
 #dial > * { grid-area: 1 / 1; }
 #arrow { width: 88%; height: 88%; fill: currentColor; stroke: currentColor; stroke-width: 5; stroke-linejoin: round; will-change: transform; }
-#guide.stale { opacity: .4; }
+#guide.stale { opacity: .65; }
+#dial.facing { box-shadow: 0 0 0 6px var(--done); }
 #arrow.doubtful { opacity: .35; }
 #dial-text { font-size: min(.95rem, 21px); font-weight: 700; line-height: 1.15; padding: 8px; }
 #turn-on-arrow { width: 100%; height: 100%; border-radius: 50%; background: none; color: inherit; font-size: min(.95rem, 21px); font-weight: 700; line-height: 1.15; padding: 8px; }
@@ -303,13 +304,13 @@ section > * { pointer-events: auto; }
 .pin-here { width: 22px; height: 22px; background: #1f6fe0; border: 4px solid #fff; box-shadow: 0 2px 8px #0006; }
 .pin-spot span, .pin-here span {
   position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap;
-  font-size: 13px; line-height: 22px; font-weight: 700; padding: 0 9px; border-radius: 12px; color: #fff;
+  font-size: .684rem; line-height: 1.158rem; font-weight: 700; padding: 0 9px; border-radius: 12px; color: #fff;
 }
 .pin-spot span { bottom: 27px; background: #0e1116; }
 .pin-other { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; width: 22px; height: 22px; background: #7a3fd1; border: 4px solid #fff; box-shadow: 0 2px 8px #0006; }
 .pin-other span {
   position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); white-space: nowrap;
-  font-size: 13px; line-height: 22px; font-weight: 700; padding: 0 9px; border-radius: 12px; color: #fff; background: #7a3fd1;
+  font-size: .684rem; line-height: 1.158rem; font-weight: 700; padding: 0 9px; border-radius: 12px; color: #fff; background: #7a3fd1;
 }
 .pin-other.faded { opacity: .6; }
 .pin-here span { top: 24px; background: #1f6fe0; }
@@ -339,7 +340,8 @@ textarea, input:not([type="radio"], [type="checkbox"]) {
 /* ---------- Sending and receiving ---------- */
 .wide { width: 100%; }
 .pair { width: 100%; gap: 8px; }
-.pair button { flex: auto; background: var(--quiet-bg); font-size: min(.95rem, 4.2vw); padding: 8px 6px; }
+.pair button { flex: auto; background: var(--quiet-bg); font-size: min(.95rem, 4.2vw * var(--text, 1)); padding: 8px 6px; }
+.pair { flex-wrap: wrap; }
 #to-friend { background: var(--accent); color: var(--accent-ink); font-size: .95rem; }
 #share-sheet { gap: 12px; }
 .code { width: 100%; border-top: 1px solid var(--quiet-bg); padding-top: 12px; }
@@ -351,7 +353,8 @@ textarea, input:not([type="radio"], [type="checkbox"]) {
 #live-minutes legend { padding: 0; margin: 0 auto 6px; }
 #live-minutes label { flex: 1; position: relative; }
 #live-minutes input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-#live-minutes span { display: grid; place-items: center; min-height: 48px; padding: 4px; border-radius: 16px; background: var(--quiet-bg); font-weight: 650; font-size: min(1rem, 5vw); }
+#live-minutes span { display: grid; place-items: center; min-height: 48px; padding: 4px; border-radius: 16px; background: var(--quiet-bg); font-weight: 650; font-size: min(1rem, 5vw * var(--text, 1)); white-space: nowrap; }
+#live-minutes { flex-wrap: wrap; }
 #live-minutes :checked + span { background: var(--ink); color: var(--card-bg); }
 #live-minutes :focus-visible + span { outline: 3px solid #2f7de1; outline-offset: 3px; }
 button:disabled { opacity: .5; }
@@ -361,6 +364,9 @@ button:disabled { opacity: .5; }
 
 /* ---------- Easier to see and hear ---------- */
 .for-screen-readers { position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#speak { display: flex; align-items: center; justify-content: center; gap: 6px; }
+#speak:has(#speak-label:not([hidden])) { width: auto; padding: 0 14px; border-radius: 24px; font-size: min(1rem, 22px); }
+#speak[aria-pressed="true"] .when-off, #speak[aria-pressed="false"] .when-on { display: none; }
 #speak[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
 .switch { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 52px; font-weight: 650; cursor: pointer; }
 .switch input {
@@ -374,6 +380,8 @@ button:disabled { opacity: .5; }
 .contrast { --soft: var(--ink); --quiet-bg: var(--card-bg); --done: #065c38; }
 .contrast :is(button, .button, .sheet, dialog, #card, #pick-card, .name, .round, .orb, #banner, select, textarea, input) { border: 2px solid var(--ink) !important; }
 .contrast .orb { box-shadow: 0 0 0 6px var(--card-bg); }
+#live-minutes span { border: 2px solid transparent; }
+.contrast #live-minutes span { border-color: var(--ink); }
 .contrast #turn-on-arrow { border: 0 !important; }
 .contrast #dial { box-shadow: 0 0 0 2px var(--ink); }
 .contrast ::placeholder { opacity: 1; }
@@ -381,6 +389,8 @@ button:disabled { opacity: .5; }
 .contrast :is(#picture p, #place) { display: none; }
 @media (forced-colors: active) {
   #dial, #arrow, .maplibregl-marker, .switch input { forced-color-adjust: none; }
+  button, .button, dialog, .sheet, #card, #pick-card, #banner, #live-minutes span { border: 2px solid; }
+  #speak[aria-pressed="true"], #live-minutes :checked + span { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
 
 /* Hidden with opacity, not display, so screen readers notice new words. */
@@ -394,23 +404,30 @@ button:disabled { opacity: .5; }
 
 /* Choosing a meeting point */
 #pick-map { position: fixed; inset: 0; z-index: 0; background: #e8eaed; font: inherit; pointer-events: auto; }
+#pick-steps { margin-top: 8px; padding-top: 4px; }
+#pick-steps summary { font-size: .95rem; display: grid; place-items: center; list-style: none; text-decoration: underline; }
+#pick-steps summary::-webkit-details-marker { display: none; }
+#map:has(canvas:focus-visible)::after, #pick-map:has(canvas:focus-visible)::after { content: ""; position: absolute; inset: 0; border: 4px solid #2f7de1; pointer-events: none; z-index: 2; }
 #pick-pin { position: fixed; left: 50%; top: 50%; z-index: 1; pointer-events: none; }
 [data-showing="pick"] { overflow: hidden; }
 [data-showing="pick"] header { display: none; }
 #pick-card {
   position: fixed; z-index: 2; left: 50%; transform: translateX(-50%); top: max(10px, env(safe-area-inset-top));
   width: min(100vw - 20px, 460px); padding: 14px; background: var(--card-bg); border-radius: 24px; box-shadow: var(--shadow);
+  /* Always leaves some map showing, for the pin. */
+  max-height: calc(100vh - var(--pick-actions, 100px) - 130px); overflow-y: auto;
 }
 #pick-card h1 { font-size: 1.35rem; }
 select { font: inherit; font-weight: 650; color: inherit; background: var(--quiet-bg); border: 0; border-radius: 16px; min-height: 48px; padding: 0 6px; text-align: center; cursor: pointer; }
 #pick-card .pair { flex-wrap: wrap; }
-#pick-card .pair > * { flex: 1 1 28%; min-width: 0; font-size: max(16px, min(.95rem, 4.2vw)); padding: 6px 2px; }
+#pick-card .pair > * { flex: 1 1 28%; min-width: min-content; max-width: 100%; font-size: max(16px, min(.95rem, 4.2vw * var(--text, 1))); padding: 6px 2px; }
+#pick-steps .pair > * { flex-basis: 20%; }
 #pick-note { margin-top: 10px; padding: 9px 12px; }
 #pick-actions {
   position: fixed; z-index: 2; left: 50%; transform: translateX(-50%); bottom: calc(max(4px, env(safe-area-inset-bottom)) + 30px);
-  display: flex; justify-content: center; gap: 8px; width: max-content; max-width: 100vw;
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: max-content; max-width: 100vw;
 }
-#pick-actions button { min-height: 54px; padding: 0 min(20px, 4vw); border-radius: 27px; white-space: nowrap; box-shadow: var(--shadow); font-size: min(1rem, 5vw); }
+#pick-actions button { min-height: 54px; padding: 0 min(20px, 4vw); border-radius: 27px; white-space: nowrap; box-shadow: var(--shadow); font-size: min(1rem, 5vw * var(--text, 1)); }
 #pick-actions button:not(.primary) { background: var(--card-bg); }
 
 /* ---------- Unusual shapes ---------- */
@@ -439,8 +456,8 @@ select { font: inherit; font-weight: 650; color: inherit; background: var(--quie
 }
 
 @media (orientation: landscape) and (max-height: 500px) {
-  #pick-card { left: max(10px, env(safe-area-inset-left)); transform: none; width: min(260px, 38vw); }
-  #pick-actions { left: auto; right: max(10px, env(safe-area-inset-right)); transform: none; }
+  #pick-card { left: max(10px, env(safe-area-inset-left)); transform: none; width: min(260px, 38vw); max-height: calc(100vh - 20px); }
+  #pick-actions { max-width: 58vw; left: auto; right: max(10px, env(safe-area-inset-right)); transform: none; }
 }
 
 /* ---------- Pop-ups ---------- */
@@ -449,7 +466,8 @@ dialog {
   border: 0; border-radius: 28px; padding: 24px;
   background: var(--card-bg); color: var(--ink); box-shadow: var(--shadow);
 }
-dialog[open] { display: grid; gap: 14px; }
+dialog[open] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+details { overflow-wrap: anywhere; }
 dialog::backdrop { background: #0e111699; }
 details { border-top: 1px solid var(--quiet-bg); padding-top: 12px; }
 summary { font-weight: 650; min-height: 44px; cursor: pointer; }

@@ -5,7 +5,7 @@ import { loadSettings, saveSettings } from './storage.js';
 
 const DEFAULTS = { speak: false, facing: false, bigger: false, contrast: false, feet: false };
 const MAX_TEXT_SCALE = 2; // the screens are tested up to double size
-const moreContrast = matchMedia('(prefers-contrast: more)');
+export const moreContrast = matchMedia('(prefers-contrast: more)');
 const listeners = [];
 
 export const settings = { ...DEFAULTS };
@@ -26,7 +26,8 @@ export function onSettings(callback) {
 
 /**
  * iPhones don't pass the text size chosen in Settings on to websites, except
- * through one special font. Other browsers scale everything themselves.
+ * through one special font. In other browsers our sizes, which are percentages,
+ * follow the browser's own text size.
  */
 function phoneTextScale() {
   if (!isIphone || !CSS.supports('font', '-apple-system-body')) return 1;

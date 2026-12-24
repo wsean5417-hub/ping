@@ -4,30 +4,43 @@
 const SETTLE_MS = 1200; // a turn must last this long, so wobbles aren't read out
 const MIN_GAP_MS = 3500;
 const PROGRESS_MS = 25000;
+const LONGEST_SILENCE_MS = 90000;
 
 /** say(text) returns false if it couldn't be said now, to try again. */
 export function createSpokenGuide(say) {
   let waiting = null; // the newest instruction, and since when
   let since = 0;
-  let said = null; // { words, metres, at }
+  let said = null; // { key, metres, at }
+  let lastExtra = '';
   return {
-    reset() { waiting = said = null; },
-    /** words: what to do. metres and distance: how far, or null if that wouldn't help. */
-    update({ words, metres = null, distance = '' }, now = Date.now()) {
-      if (words !== waiting) {
-        waiting = words;
+    /** Start afresh, so the next instruction is said straight away. */
+    reset() {
+      waiting = said = null;
+      lastExtra = '';
+    },
+    /**
+     * words: what to do. key: if the words can change without it being news.
+     * metres and distance: how far, or nothing if that wouldn't help.
+     * extra: something worth saying once, such as how to turn on the arrow.
+     */
+    update({ words, key = words, metres = null, distance = '', extra = '' }, now = Date.now()) {
+      if (key !== waiting) {
+        waiting = key;
         since = now;
       }
-      const isNew = words !== said?.words;
-      if (said && now - said.at < MIN_GAP_MS) return;
+      const isNew = key !== said?.key || (extra !== '' && extra !== lastExtra);
+      const quiet = said ? now - said.at : Infinity;
+      if (quiet < MIN_GAP_MS) return;
       if (isNew) {
         if (said && now - since < SETTLE_MS) return;
       } else {
-        if (metres === null || said.metres === null || now - said.at < PROGRESS_MS) return;
-        if (Math.abs(metres - said.metres) < Math.max(10, said.metres * 0.1)) return;
+        const moved = metres !== null && said.metres !== null && Math.abs(metres - said.metres) >= Math.max(10, said.metres * 0.1);
+        if (quiet < (moved ? PROGRESS_MS : LONGEST_SILENCE_MS)) return;
       }
-      const parts = isNew ? [words, distance] : [distance, words];
-      if (say(`${parts.filter(Boolean).join('. ')}.`) !== false) said = { words, metres, at: now };
+      const parts = isNew ? [words, distance, extra === lastExtra ? '' : extra] : [distance, words];
+      if (say(`${parts.filter(Boolean).join('. ')}.`) === false) return;
+      said = { key, metres, at: now };
+      if (extra) lastExtra = extra;
     },
   };
 }

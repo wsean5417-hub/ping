@@ -97,7 +97,7 @@ const site = http.createServer((q, r) => {
   await shot(anna.page, '40-setup');
   await anna.page.click('#live-minutes label >> nth=0');
   await anna.page.click('#live-start');
-  await until('sharing starts', async () => (await seen(anna.page, 'live-link')) && /Ends in 1[45] minutes/.test(await text(anna.page, 'live-about')));
+  await until('sharing starts', async () => (await seen(anna.page, 'live-link')) && /Ends in 1[45] minutes/.test(await text(anna.page, 'live-ends')));
   await anna.page.click('#live-link');
   const link = await anna.page.evaluate(() => window.shared.url);
   await shot(anna.page, '41-sharing');
@@ -237,10 +237,47 @@ const site = http.createServer((q, r) => {
     // Without dragging: a friend's place, a tap, or the arrow keys.
     await anna.page.selectOption('#pick-friend', { label: 'Where Ben is' });
     await until('pin goes to Ben, and says where', async () => (await text(anna.page, 'pick-where')) === 'The pin is 300 m north of you.');
+    await anna.page.selectOption('#pick-friend', { index: 0 }).catch(() => {});
+    await anna.page.click('#pick-steps summary');
+    await anna.page.click('#pick-me');
+    await until('small steps: starts at me', async () => (await text(anna.page, 'pick-where')).startsWith('The pin is where you are'));
+    await anna.page.click('[data-nudge="0,10"]');
+    await anna.page.click('[data-nudge="0,10"]');
+    await until('small steps move it', async () => (await text(anna.page, 'pick-where')) === 'The pin is 20 m east of you.');
+    await anna.page.click('#pick-steps summary');
+    // Whatever the size, the pin is on uncovered map and nothing is on top of the buttons.
+    const size = anna.page.viewportSize();
+    for (const [width, height, scale] of [[320, 568, 1.3], [320, 568, 2], [375, 667, 2], [667, 375, 1], [667, 375, 2]]) {
+      await anna.page.setViewportSize({ width, height });
+      await anna.page.evaluate((n) => document.documentElement.style.setProperty('--text', n), scale);
+      await wait(500);
+      const wrong = await anna.page.evaluate(() => {
+        const box = (id) => document.getElementById(id).getBoundingClientRect();
+        const pin = box('pick-pin');
+        const [x, y] = [pin.x + pin.width / 2, pin.y + pin.height / 2];
+        const bad = ['pick-card', 'pick-actions'].filter((id) => { const b = box(id); return x > b.left - 8 && x < b.right + 8 && y > b.top - 8 && y < b.bottom + 8; });
+        if (box('pick-card').bottom > box('pick-actions').top && box('pick-card').right > box('pick-actions').left) bad.push('overlap');
+        for (const id of ['pick-me', 'pick-middle', 'pick-friend', 'pick-go', 'pick-cancel']) {
+          const el = document.getElementById(id);
+          if (!el) { bad.push(`no ${id}`); continue; }
+          el.scrollIntoView({ block: 'nearest' });
+          const b = el.getBoundingClientRect();
+          if (!el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))) bad.push(`${id} covered`);
+          if (el.scrollWidth > el.clientWidth + 2) bad.push(`${id} cut off`);
+        }
+        return bad.join();
+      });
+      assert.equal(wrong, '', `picker at ${width}x${height}, text x${scale}`);
+      await shot(anna.page, `59-pick-${width}x${height}-${scale}`);
+    }
+    await anna.page.evaluate(() => document.documentElement.style.setProperty('--text', 1));
+    await anna.page.setViewportSize(size);
+    await wait(500);
+    assert.ok((await text(anna.page, 'pick-where')).startsWith('The pin is 20 m east'), 'resizing does not move the place');
     await anna.page.click('#pick-map', { position: { x: 100, y: 500 } });
     await until('tapping moves it', async () => !(await text(anna.page, 'pick-where')).includes('300 m north '));
     await anna.page.click('#pick-me');
-    await until('back to me', async () => (await text(anna.page, 'pick-where')) === 'The pin is where you are.');
+    await until('back to me', async () => (await text(anna.page, 'pick-where')).startsWith('The pin is where you are.'));
     await anna.page.focus('#pick-map canvas');
     await anna.page.keyboard.press('ArrowUp');
     await until('arrow keys move it', async () => (await text(anna.page, 'pick-where')).includes(' north of you'));
@@ -285,7 +322,7 @@ const site = http.createServer((q, r) => {
     assert.equal(await text(ben.page, 'banner'), '', 'not to Ben as well');
     assert.equal(await text(ben.page, 'spot-note-text'), 'By the <b>gate</b>');
     await shot(carl.page, '58-arrived');
-    await until('the banner goes away', async () => (await text(carl.page, 'banner')) === '');
+    await until('the banner goes away', async () => (await text(carl.page, 'banner')) === '', 20000);
     await anna.page.click('#live-pill');
     await until('Anna sees who is there', async () => (await anna.page.locator('#live-people li').allInnerTexts()).some((t) => t === 'Ben: there'));
     await shot(anna.page, '57-progress');

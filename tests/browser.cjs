@@ -107,7 +107,15 @@ const until = async (what, fn, ms = 9000) => {
   // ---------- Easier to see, hear and use ----------
   const listen = `
     window.said = []; window.buzzes = []; window.beeps = 0;
-    Object.defineProperty(window, 'speechSynthesis', { value: { cancel() {}, speak(u) { window.said.push(u.text); setTimeout(() => u.onend?.(), 50); } } });
+    window.announced = [];
+    addEventListener('DOMContentLoaded', () => { const el = document.querySelector('#spoken'); new MutationObserver(() => { if (el.textContent) window.announced.push(el.textContent); }).observe(el, { childList: true }); });
+    Object.defineProperty(window, 'speechSynthesis', { value: { cancel() {}, speak(u) {
+      // Like an iPhone when window.silent: nothing happens, not even an error, until it's asked to in a tap.
+      if (window.silent && !navigator.userActivation.isActive) return;
+      window.silent = false;
+      if (u.volume !== 0) window.said.push(u.text);
+      setTimeout(() => { u.onstart?.(); u.onend?.(); }, 50);
+    } } });
     navigator.vibrate = (p) => { window.buzzes.push(p); return true; };
     const start = OscillatorNode.prototype.start;
     OscillatorNode.prototype.start = function (...a) { window.beeps++; return start.apply(this, a); };
@@ -118,12 +126,25 @@ const until = async (what, fn, ms = 9000) => {
     await until('listening: on the way', async () => (await text('distance')) === '200 m');
     const said = () => page.evaluate(() => window.said);
     await turnAndroid(page, 270); // facing east, so south is to the right
-    await until('screen readers are told the turn', async () => (await text('spoken')).startsWith('Turn right. 200 metres'));
+    await until('screen readers are told the turn', async () => (await text('spoken')).startsWith("It's to your right. 200 metres."));
     assert.deepEqual(await said(), [], 'silent until asked');
+    const announced = await page.evaluate(() => window.announced);
+    assert.deepEqual(announced.map((t) => t.includes('Ping points in a straight line')), announced.map((t, i) => i === 0), 'warned once, first');
     await page.click('#speak');
     assert.equal(await page.getAttribute('#speak', 'aria-pressed'), 'true');
-    await until('speaks the turn', async () => (await said()).join() === 'Speaking directions.,Turn right. 200 metres.');
+    await until('speaks the turn', async () => (await said()).at(-1) === "It's to your right. 200 metres.");
+    assert.match((await said())[0], /^Speaking directions\. Ping points in a straight line\. It doesn't know about roads/);
+    assert.equal(await text('spoken'), '', 'no old direction left for screen readers');
+    await page.click('#say-again');
+    await until('says it again', async () => (await said()).filter((t) => t === "It's to your right. 200 metres.").length === 2);
 
+    await page.click('#open-help');
+    const sofar = (await said()).length;
+    await turnAndroid(page, 90); // facing west
+    await page.waitForTimeout(5000);
+    assert.equal((await said()).length, sofar, 'quiet behind Help');
+    await page.click('#close-help');
+    await until('and says it afterwards', async () => (await said()).at(-1) === "It's to your left. 200 metres.");
     await page.click('#open-help');
     await page.click('#help-easier summary');
     await page.click('text=facing the right way');
@@ -140,8 +161,18 @@ const until = async (what, fn, ms = 9000) => {
     await until('the map scale follows', async () => (await page.locator('.maplibregl-ctrl-scale').innerText()).includes('ft'));
     await shot('61-bigger');
     await ctx.setGeolocation(north(0));
-    await until('says nearly there', async () => (await said()).at(-1) === "You're nearly there, look around.");
+    await until('says nearly there', async () => /^You're nearly there, within about \d+ feet\. Look around\.$/.test((await said()).at(-1)));
+    await ctx.setGeolocation({ ...north(1500), accuracy: 2000 });
+    await until('honest about rough GPS', async () => /^It's somewhere within about 1\.2 miles\. GPS isn't exact enough to say more\. Turn on Precise/.test((await said()).at(-1)));
+    await ctx.setGeolocation(north(200));
+    await ctx.addInitScript('window.silent = true;');
     await page.reload();
+    await until('says when it needs a tap to speak', () => page.locator('#speak-label').isVisible());
+    assert.match(await text('spoken'), /660 feet/, 'screen readers get it meanwhile');
+    assert.deepEqual(await said(), []);
+    await page.click('#speak');
+    await until('a tap starts it again', async () => (await said()).some((t) => t.includes('660 feet')) && !(await page.locator('#speak-label').isVisible()));
+    assert.equal(await page.getAttribute('#speak', 'aria-pressed'), 'true', 'that tap did not turn it off');
     await until('remembers the choices', async () => (await page.getAttribute('#speak', 'aria-pressed')) === 'true'
       && (await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)) === '24.7px');
     await ctx.close();
@@ -156,7 +187,7 @@ const until = async (what, fn, ms = 9000) => {
     await shot('62-contrast');
     await page.click('#open-help');
     await page.click('#help-easier summary');
-    assert.ok((await page.locator('#help-easier').innerText()).includes('until your phone beeps (turn'));
+    assert.ok((await page.locator('#help-easier').innerText()).includes('circle flashes and your phone beeps (turn'));
     await page.click('text=facing the right way');
     await page.click('#close-help');
     const before = await page.evaluate(() => window.beeps);

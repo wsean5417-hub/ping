@@ -3,26 +3,62 @@
 import { isIphone } from './help.js';
 
 const MAX_SPEAKING_MS = 15000; // some browsers never say when they've finished
+const MUST_START_MS = 2000;
 
 export const canSpeak = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
 let importantUntil = 0;
 let current = null; // kept, or some browsers drop it before it's finished
+let blocked = false;
+let onBlocked = () => {};
+
+/** True if the phone is refusing to speak until there's a tap. */
+export const isSpeechBlocked = () => blocked;
+/** callback(text): the phone wouldn't say this. */
+export function whenSpeechBlocked(callback) { onBlocked = callback; }
+
+/** Call directly in a tap. iPhones only speak if the first time is in one. */
+export function unlockSpeech() {
+  if (!canSpeak || !blocked) return;
+  blocked = false;
+  const silence = new SpeechSynthesisUtterance(' ');
+  silence.volume = 0;
+  speechSynthesis.speak(silence);
+}
 
 /** important: not to be cut off by directions. Returns false if one is still being said. */
 export function speak(text, { important = false } = {}) {
-  if (!canSpeak || document.visibilityState !== 'visible') return false;
-  if (!important && Date.now() < importantUntil) return false;
+  if (!canSpeak || blocked || document.visibilityState !== 'visible') return false;
+  const busy = Date.now() < importantUntil;
+  if (!important && busy) return false;
   const words = new SpeechSynthesisUtterance(text);
   words.lang = 'en-GB';
   importantUntil = important ? Date.now() + MAX_SPEAKING_MS : 0;
-  words.onend = words.onerror = () => { if (current === words) importantUntil = 0; };
+  const refused = () => {
+    if (current !== words) return;
+    importantUntil = 0;
+    blocked = true;
+    onBlocked(text);
+  };
+  // iPhones don't report a refusal. They just never start.
+  const notStarted = setTimeout(refused, MUST_START_MS + (busy ? MAX_SPEAKING_MS : 0));
+  words.onstart = () => clearTimeout(notStarted);
+  words.onend = () => {
+    clearTimeout(notStarted);
+    if (current === words) importantUntil = 0;
+  };
+  words.onerror = ({ error }) => {
+    clearTimeout(notStarted);
+    if (error === 'canceled' || error === 'interrupted') return;
+    refused();
+  };
   current = words;
-  speechSynthesis.cancel();
+  if (!busy) speechSynthesis.cancel(); // important ones wait their turn
   speechSynthesis.speak(words);
   return true;
 }
 export function stopSpeaking() {
   importantUntil = 0;
+  current = null;
   if (canSpeak) speechSynthesis.cancel();
 }
 

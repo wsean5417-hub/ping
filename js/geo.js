@@ -57,12 +57,13 @@ let units = 'metres';
 export function setUnits(next) { units = next; }
 export const getUnits = () => units;
 
-const tidy = (n, step) => (Math.round(n / step) * step).toLocaleString('en-GB', { maximumFractionDigits: 1 });
+const tidy = (n, step) => (Math.round(n / step) * step).toLocaleString('en-GB', { maximumFractionDigits: 2 });
 export function formatDistance(m) {
   if (units === 'metres') return `${tidy(m, m < 100 ? 1 : 5)} m`;
   const feet = m * FEET;
   if (feet < 1000) return `${tidy(feet, feet < 100 ? 5 : 10)} ft`;
-  const miles = tidy(m / MILE, m < 10 * MILE ? 0.1 : 1);
+  // Fine enough below a mile to hear or see that you're getting nearer.
+  const miles = tidy(m / MILE, m < MILE ? 0.01 : m < 10 * MILE ? 0.1 : 1);
   return `${miles} ${miles === '1' ? 'mile' : 'miles'}`;
 }
 /** The same, in full words for reading aloud. */

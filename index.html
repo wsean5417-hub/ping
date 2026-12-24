@@ -38,7 +38,11 @@
     </button>
     <button id="open-help" class="round" aria-label="Help and settings">?</button>
     <button id="speak" class="round" hidden aria-pressed="false" aria-label="Speak directions">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5H4ZM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" stroke-linejoin="round"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5H4Z" stroke-linejoin="round"/><path class="when-on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="when-off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
+      <span id="speak-label" hidden>Tap to hear</span>
+    </button>
+    <button id="say-again" class="round" hidden aria-label="Say again">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12a7 7 0 1 0 2.5-5.4M5 4v4.5h4.5" stroke-linejoin="round"/></svg>
     </button>
     <button id="live-pill" class="round" hidden aria-label="You're sharing live. Tap to change."><i aria-hidden="true"></i>Live</button>
     <button id="send-from-map" class="round" hidden>
@@ -102,7 +106,7 @@
     <section data-screen="share" hidden>
       <div id="share-sheet" class="sheet">
         <h1 tabindex="-1">Send your location</h1>
-        <p id="share-accuracy" class="quiet"></p>
+        <p id="share-accuracy" class="quiet" role="status"></p>
         <input id="share-note" type="text" maxlength="100" autocomplete="off" aria-label="Add a message" placeholder="Message, e.g. by the tent">
         <button id="share-link" class="big primary">Send link</button>
         <button id="share-again" class="big primary" hidden>Find me again</button>
@@ -139,6 +143,7 @@
       <div class="sheet">
         <h1 id="live-title" tabindex="-1">You're sharing live</h1>
         <p id="live-about" role="status"></p>
+        <p id="live-ends"></p>
         <button id="live-go" class="big primary" hidden>Go to meeting point</button>
         <ul id="live-people" hidden></ul>
         <p id="live-replaces" class="quiet" hidden>Going there replaces the last spot a friend sent you.</p>
@@ -165,6 +170,15 @@
           <button id="pick-middle">Halfway</button>
           <select id="pick-friend" aria-label="Meet where a friend is"></select>
         </div>
+        <details id="pick-steps">
+          <summary>Move the pin in small steps</summary>
+          <div class="row pair">
+            <button data-nudge="10,0" aria-label="North 10 metres">North</button>
+            <button data-nudge="-10,0" aria-label="South 10 metres">South</button>
+            <button data-nudge="0,-10" aria-label="West 10 metres">West</button>
+            <button data-nudge="0,10" aria-label="East 10 metres">East</button>
+          </div>
+        </details>
       </div>
       <div id="pick-actions">
         <button id="pick-cancel">Cancel</button>
@@ -178,7 +192,8 @@
       <div id="received-sheet" class="sheet">
         <h1 id="received-title" tabindex="-1"></h1>
         <p id="received-note" class="said" hidden></p>
-        <p id="received-about"></p>
+        <p id="received-about" role="status"></p>
+        <p id="received-ends" class="quiet" hidden></p>
         <p id="received-replaces" class="quiet" hidden>This replaces the last spot a friend sent you. Your own spot isn't affected.</p>
         <button id="received-go" class="big primary">Guide me there</button>
         <button id="received-no" class="big">Not now</button>
@@ -198,7 +213,7 @@
           </div>
         </div>
 
-        <div id="near" hidden role="status">You're nearly there, look around</div>
+        <div id="near" hidden>You're nearly there, look around</div>
 
         <div id="guide">
           <div id="dial">
@@ -264,7 +279,7 @@
   </dialog>
 
   <dialog id="message" aria-labelledby="message-title">
-    <h2 id="message-title"></h2>
+    <h2 id="message-title" tabindex="-1"></h2>
     <p id="message-text"></p>
     <button id="message-how" class="big" hidden>Show me how</button>
     <button id="message-ok" class="big primary">OK</button>
@@ -274,10 +289,13 @@
     <h2 id="help-title">Help and settings</h2>
     <details id="help-easier">
       <summary>Make Ping easier to use</summary>
-      <label class="switch"><span>Speak directions</span><input type="checkbox" role="switch" data-setting="speak"></label>
-      <p class="quiet">Reads out turns and distances as you walk. You can also tap the speaker on the map screen.</p>
+      <div id="speak-setting">
+        <label class="switch"><span>Speak directions</span><input type="checkbox" role="switch" data-setting="speak"></label>
+        <p class="quiet">Reads out directions and distances as you walk. You can also tap the speaker on the map screen. If it says <b>Tap to hear</b>, your phone needs a tap before it will speak.</p>
+        <p class="quiet">If you use VoiceOver or TalkBack, leave this off. They read out Ping's directions already.</p>
+      </div>
       <label class="switch"><span>Tell me when I'm facing the right way</span><input type="checkbox" role="switch" data-setting="facing"></label>
-      <p class="quiet">Turn slowly until your phone <span data-phone="android">buzzes</span><span data-phone="both"> or </span><span data-phone="iphone">beeps (turn up the volume, and turn off silent mode)</span>, then walk. Hold it flat, with the top pointing away from you.</p>
+      <p class="quiet">Turn slowly until the arrow's circle flashes and your phone <span data-phone="android">buzzes</span><span data-phone="both"> or </span><span data-phone="iphone">beeps (turn up the volume, and turn off silent mode)</span>, then walk. Hold it flat, with the top pointing away from you.</p>
       <label class="switch"><span>Bigger text</span><input type="checkbox" role="switch" data-setting="bigger"></label>
       <label class="switch"><span>Stronger contrast</span><input type="checkbox" role="switch" data-setting="contrast"></label>
       <label class="switch"><span>Feet and miles</span><input type="checkbox" role="switch" data-setting="feet"></label>
@@ -326,7 +344,7 @@
     <details id="help-live" hidden>
       <summary>Sharing live</summary>
       <p>Tap <b>Send my location</b>, then <b>Share live instead</b>. Your friend's arrow follows you until you stop or the time runs out. They can tap <b>Share back</b> so you can find each other.</p>
-      <p><b>Meeting in the middle, or more than two of you?</b> Send everyone the same link. Then tap the red <b>Live</b> button and <b>Choose a meeting point</b>. Everyone's arrow and distance switch to that place. Anyone sharing can choose or change it, and the newest choice counts. You can add a note, such as which entrance. Up to 6 people can share at once.</p>
+      <p><b>Meeting in the middle, or more than two of you?</b> Send everyone the same link. Then tap the red <b>Live</b> button and <b>Choose a meeting point</b>. Everyone's arrow and distance switch to that place. Anyone sharing can choose or change it, and the newest choice counts. Move the map, tap a place, or pick a friend to meet where they are. You can add a note, such as which entrance. Up to 6 people can share at once.</p>
       <p>Ping tells you when someone changes the meeting point, or gets there. Android phones also buzz. This only works while Ping is open on your screen.</p>
       <p>Phones only let Ping see where you are while it's open on your screen. If you lock your phone or switch apps, your friend sees where you were last.</p>
       <p>Tap the red <b>Live</b> button at any time to stop.</p>
