@@ -25,6 +25,7 @@ function showScreen(name) {
   for (const el of document.querySelectorAll('[data-screen]')) {
     el.hidden = el.dataset.screen !== name;
   }
+  document.body.dataset.showing = name;
   scrollTo(0, 0);
 }
 
@@ -127,8 +128,10 @@ function startFinding(spot) {
   finding?.stop();
   finding = { spot, stop: () => {}, here: null, problem: null, near: false };
   showScreen('finding');
-  if (map === undefined) map = createMap($('map'));
-  if (!map) $('map-box').hidden = true;
+  if (map === undefined) {
+    map = createMap($('map'), (moved) => { $('recentre').hidden = !moved; });
+  }
+  map?.setCovered($('card').offsetHeight);
   map?.show(spot, null);
   followLocation();
   compass.start(); // on iPhone this may answer 'needs-tap'
@@ -160,7 +163,6 @@ function followLocation() {
 function stopFinding() {
   finding?.stop();
   finding = null;
-  setBigMap(false);
   $('confirm-found').close();
   showScreen('start');
 }
@@ -193,6 +195,7 @@ function draw() {
     bearing = bearingBetween(here, spot);
 
     setText('distance', formatMetres(distance));
+    $('distance').style.setProperty('--letters', $('distance').textContent.length);
     setText('gps-note', gpsNote(here, place, range));
   } else {
     setText('distance', '–');
@@ -201,6 +204,7 @@ function draw() {
   // This close, GPS error makes any arrow random, so the message replaces it.
   $('near').hidden = place !== 'near';
   $('dial').hidden = place === 'near';
+  $('card').classList.toggle('is-near', place === 'near');
   drawDial(place, bearing, here);
 }
 
@@ -273,14 +277,15 @@ $('found-yes').onclick = () => { clearSpot(); stopFinding(); };
 
 // ---------- Map ----------
 
-function setBigMap(big) {
-  if (document.body.classList.contains('map-is-big') === big) return;
-  document.body.classList.toggle('map-is-big', big);
-  map?.setBig(big);
-}
-$('bigger-map').onclick = () => setBigMap(true);
-$('smaller-map').onclick = () => setBigMap(false);
 $('recentre').onclick = () => map?.recentre();
+
+// The card grows and shrinks with its messages. Keep the pins clear of it.
+new ResizeObserver(() => {
+  const height = $('card').offsetHeight;
+  if (!height) return;
+  document.body.style.setProperty('--card', `${height}px`);
+  map?.setCovered(height);
+}).observe($('card'));
 
 // ---------- Screen, signal and offline ----------
 

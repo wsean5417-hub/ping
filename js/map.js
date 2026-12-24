@@ -1,4 +1,4 @@
-// The small backup map. Uses Leaflet (loaded in index.html as window.L) and
+// The map behind the arrow, and the backup if the compass is unreliable. Uses Leaflet (loaded in index.html as window.L) and
 // OpenStreetMap pictures ("tiles"). Tiles already seen are kept by sw.js.
 
 const TILE_SIZE = 256;
@@ -82,19 +82,20 @@ function createTileLayer(L) {
   });
 }
 
-export function createMap(element) {
+/**
+ * onMoved(true) when the person drags or zooms the map themselves,
+ * onMoved(false) when it goes back to following them.
+ */
+export function createMap(element, onMoved = () => {}) {
   const L = window.L;
   if (!L) return null; // map failed to load; arrow and distance still work
 
   const map = L.map(element, {
-    zoomControl: false, attributionControl: true, maxZoom: MAX_ZOOM,
-    dragging: false, touchZoom: false, doubleClickZoom: false,
-    scrollWheelZoom: false, boxZoom: false, keyboard: false,
+    zoomControl: false, attributionControl: true, maxZoom: MAX_ZOOM, boxZoom: false,
   }).setView([0, 0], 2);
   map.attributionControl.setPrefix(false);
   const tiles = createTileLayer(L);
   L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
-  const zoomButtons = L.control.zoom({ position: 'topleft' });
 
   const pin = (className, html) =>
     L.divIcon({ className: '', html: `<div class="${className}">${html}</div>`, iconSize: [0, 0] });
@@ -109,17 +110,42 @@ export function createMap(element) {
   let spot = null;
   let here = null;
   let userMoved = false;
+  let fitting = false;
+  let covered = 0; // height of the card over the bottom of the map
+
+  const setMoved = (moved) => {
+    if (moved !== userMoved) onMoved((userMoved = moved));
+  };
+
+  // The part of the map not hidden under the buttons or the card.
+  const clearArea = () => ({ top: 100, side: 56, bottom: covered + 56 });
+
+  function isClear(place) {
+    const { top, side, bottom } = clearArea();
+    const slack = 24; // re-frame a little late, so the map doesn't twitch
+    const size = map.getSize();
+    const p = map.latLngToContainerPoint([place.lat, place.lng]);
+    return p.x > side - slack && p.x < size.x - side + slack &&
+      p.y > top - slack && p.y < size.y - bottom + slack;
+  }
 
   function fit() {
     if (!spot) return;
     const points = [[spot.lat, spot.lng]];
     if (here) points.push([here.lat, here.lng]);
+    const { top, side, bottom } = clearArea();
+    fitting = true;
     map.invalidateSize({ animate: false });
-    map.fitBounds(points, { padding: [48, 48], maxZoom: 17, animate: false });
+    map.fitBounds(points, {
+      paddingTopLeft: [side, top], paddingBottomRight: [side, bottom],
+      maxZoom: 17, animate: false,
+    });
+    fitting = false;
     // Only start fetching pictures once we know where to look.
     if (!map.hasLayer(tiles)) tiles.addTo(map);
   }
-  map.on('dragstart', () => { userMoved = true; });
+  map.on('dragstart zoomstart', () => { if (!fitting) setMoved(true); });
+  map.on('resize', () => { if (!fitting && !userMoved) fit(); });
 
   return {
     show(nextSpot, nextHere) {
@@ -137,12 +163,10 @@ export function createMap(element) {
         herePin.remove();
         hereCircle.remove();
       }
-      if (spotChanged) userMoved = false;
+      if (spotChanged) setMoved(false);
       if (userMoved) return;
       // Re-frame only when needed, so the map doesn't twitch with every step.
-      const view = map.getBounds().pad(-0.12);
-      const visible = view.contains([spot.lat, spot.lng]) &&
-        (!here || view.contains([here.lat, here.lng]));
+      const visible = isClear(spot) && (!here || isClear(here));
       const pixels = here
         ? map.latLngToContainerPoint([here.lat, here.lng])
           .distanceTo(map.latLngToContainerPoint([spot.lat, spot.lng]))
@@ -151,17 +175,14 @@ export function createMap(element) {
       if (spotChanged || hereAppeared || !visible || tooSmall) fit();
     },
     recentre() {
-      userMoved = false;
+      setMoved(false);
       fit();
     },
-    /** The big map can be dragged and zoomed; the small one stays put. */
-    setBig(big) {
-      for (const way of ['dragging', 'touchZoom', 'doubleClickZoom', 'scrollWheelZoom']) {
-        map[way][big ? 'enable' : 'disable']();
-      }
-      if (big) zoomButtons.addTo(map);
-      else zoomButtons.remove();
-      this.recentre();
+    /** Tell the map how much of its bottom edge the card hides. */
+    setCovered(height) {
+      if (height === covered) return;
+      covered = height;
+      if (!userMoved) fit();
     },
     /** Signal is back: fetch the pictures we couldn't get before. */
     retryGaps() {

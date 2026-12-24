@@ -32,11 +32,11 @@ const until = async (what, fn, ms = 9000) => {
   await new Promise((r) => server.listen(0, r));
   const url = `http://localhost:${server.address().port}/ping/`;
   const browser = await chromium.launch();
-  const tilePng = fs.readFileSync(path.join(ROOT, 'icons/icon-192.png'));
+  const tilePng = fs.readFileSync(process.env.TILE || path.join(ROOT, 'icons/icon-192.png'));
 
-  async function phone(device, { init, geo = true } = {}) {
+  async function phone(device, { init, geo = true, dark = false } = {}) {
     const ctx = await browser.newContext({
-      ...devices[device], defaultBrowserType: undefined,
+      ...devices[device], defaultBrowserType: undefined, colorScheme: dark ? 'dark' : 'light',
       geolocation: SPOT, permissions: [...(geo ? ['geolocation'] : []), 'accelerometer', 'gyroscope', 'magnetometer'],
     });
     const state = { tiles: 0, down: false };
@@ -97,15 +97,24 @@ const until = async (what, fn, ms = 9000) => {
       [...document.querySelectorAll('.leaflet-tile img')].some((i) => i.naturalWidth > 0)));
     await page.waitForTimeout(500);
     await shot('4-offline');
-    await page.click('#bigger-map');
+    assert.equal(await seen('recentre'), false);
+    await page.mouse.move(200, 200);
     for (let i = 0; i < 2; i++) {
-      await page.click('.leaflet-control-zoom-out');
+      await page.mouse.wheel(0, 120);
       await page.waitForTimeout(600);
     }
     await until('zoomed-out offline map is filled from saved pictures', () => page.evaluate(() =>
       [...document.querySelectorAll('.leaflet-tile img')].some((i) => i.naturalWidth > 0 && i.offsetWidth < 256)));
     await shot('5-big-map');
-    await page.click('#smaller-map');
+    await page.click('#recentre');
+    await until('Show both goes back to following', async () => !(await seen('recentre')));
+    assert.ok(await page.evaluate(() => {
+      const card = document.querySelector('#card').getBoundingClientRect().top;
+      return ['.pin-here', '.pin-spot'].every((c) => {
+        const r = document.querySelector(c).getBoundingClientRect();
+        return r.top > 60 && r.bottom < card;
+      });
+    }), 'both pins are clear of the card');
     await page.click('#no-signal');
     await shot('6-no-signal-message');
     await page.click('#message-ok');
@@ -159,11 +168,16 @@ const until = async (what, fn, ms = 9000) => {
     };
     localStorage.setItem('ping.spot.v1', JSON.stringify({ lat: 51.5, lng: -0.12, accuracy: 6, savedAt: Date.now() - 25 * 60000 }));`;
   scenarios.push(async () => {
-    const { ctx, page, text, shot, seen } = await phone('iPhone SE (3rd gen)', { init: iphone('granted') });
+    const { ctx, page, text, shot, seen } = await phone('iPhone SE (3rd gen)', { init: iphone('granted'), dark: true });
     await ctx.setGeolocation(north(-300));
     await until('iPhone shows Turn on the arrow', () => seen('turn-on-arrow'));
     await until('time since saved', async () => (await text('saved-ago')) === 'Saved 25 minutes ago');
     await until('300 m', async () => (await text('distance')) === '300 m');
+    const fits = () => page.evaluate(() => {
+      const d = document.querySelector('#distance');
+      return d.scrollWidth <= d.clientWidth;
+    });
+    assert.ok(await fits(), 'distance fits on the smallest phone');
     await shot('11-iphone-tap');
     await page.click('#turn-on-arrow');
     await page.evaluate(() => setInterval(() => {
@@ -174,6 +188,9 @@ const until = async (what, fn, ms = 9000) => {
     await until('iPhone facing west, turn right', async () => (await text('turn')) === 'Turn right');
     assert.equal(await page.evaluate(() => window.asked), 1);
     await shot('12-iphone-arrow');
+    await ctx.setGeolocation(north(-12345));
+    await until('long distances fit too', async () => (await text('distance')) === '12,345 m' && (await fits()));
+    await shot('14-iphone-far');
     await page.evaluate(() => { window.acc = -1; });
     await until('uncalibrated compass hides the arrow', async () =>
       !(await seen('arrow')) && (await text('turn')).includes('figure of eight'));

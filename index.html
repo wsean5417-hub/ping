@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Ping</title>
   <meta name="description" content="Find your way back to a spot you saved.">
-  <meta name="theme-color" content="#fffdf5" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#14130f" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0e1116" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Ping">
   <!-- OpenStreetMap needs to know which site its map pictures are for. -->
@@ -29,8 +29,11 @@
   <main>
     <!-- 1. Nothing saved yet -->
     <section data-screen="start" hidden>
-      <h1>Save where you are now. Find your way back later.</h1>
-      <button id="remember" class="big primary">Remember this spot</button>
+      <h1>Save where you are. Find your way back.</h1>
+      <button id="remember">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-6.4 7-12a7 7 0 1 0-14 0c0 5.6 7 12 7 12Z"/><circle cx="12" cy="10" r="2.5"/></svg>
+        Remember this spot
+      </button>
       <p id="offline-ready" class="quiet" hidden>✓ Ready to work without signal</p>
     </section>
 
@@ -51,40 +54,41 @@
       <button id="guide-me" class="big primary">Guide me back</button>
     </section>
 
-    <!-- 4. Finding the way back -->
+    <!-- 4. Finding the way back: full-screen map with a card on top -->
     <section data-screen="finding" hidden>
-      <div id="find-problem" class="problem" hidden>
-        <p id="find-problem-text"></p>
-        <div class="row">
-          <button id="find-retry">Try again</button>
-          <button id="find-how">Show me how</button>
+      <div id="map"></div>
+      <button id="recentre" hidden>Show both</button>
+
+      <div id="card">
+        <div id="find-problem" class="problem" hidden>
+          <p id="find-problem-text"></p>
+          <div class="row">
+            <button id="find-retry">Try again</button>
+            <button id="find-how">Show me how</button>
+          </div>
         </div>
-      </div>
 
-      <div id="near" hidden role="status">You're nearly there, look around</div>
+        <div id="near" hidden role="status">You're nearly there, look around</div>
 
-      <div id="dial">
-        <svg id="arrow" viewBox="0 0 100 100" aria-hidden="true" hidden>
-          <path d="M50 8 L84 86 L50 68 L16 86 Z"/>
-        </svg>
-        <button id="turn-on-arrow" hidden>Turn on the arrow</button>
-        <p id="dial-text"></p>
-      </div>
-      <p id="turn"></p>
-      <p id="distance">–</p>
-      <p id="gps-note" class="quiet"></p>
-      <p id="saved-ago" class="quiet"></p>
-
-      <div id="map-box">
-        <div id="map"></div>
-        <button id="bigger-map" aria-label="Make the map bigger"><span>Bigger map</span></button>
-        <div id="map-tools">
-          <button id="recentre">Show both</button>
-          <button id="smaller-map">Close map</button>
+        <div id="guide">
+          <div id="dial">
+            <svg id="arrow" viewBox="0 0 100 100" aria-hidden="true" hidden>
+              <path d="M50 10 L82 84 L50 68 L18 84 Z"/>
+            </svg>
+            <button id="turn-on-arrow" hidden>Turn on the arrow</button>
+            <p id="dial-text"></p>
+          </div>
+          <div id="readout">
+            <p id="distance">–</p>
+            <p id="turn"></p>
+          </div>
         </div>
+        <div id="notes">
+          <p id="gps-note"></p>
+          <p id="saved-ago"></p>
+        </div>
+        <button id="found" class="big found">Found them</button>
       </div>
-
-      <button id="found" class="big found">Found them</button>
     </section>
   </main>
 
@@ -134,7 +138,7 @@
       <div data-phone="android">
         <p><b>No arrow on Android?</b> In Chrome, tap the small symbol left of the web address, then <b>Permissions</b>, and allow <b>Motion sensors</b>. Some phones have no compass.</p>
       </div>
-      <p>You can always use the map instead. Walk so the blue dot moves towards the yellow pin.</p>
+      <p>You can always use the map instead. Drag it to look around, or pinch to zoom. Walk so the blue dot moves towards the yellow pin.</p>
     </details>
     <details id="help-offline">
       <summary>Using Ping without signal</summary>
