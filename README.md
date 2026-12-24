@@ -40,6 +40,7 @@ in `ping-places-v1` in both `sw.js` and `js/places.js`).
 | `tools/` | Makes those 3D pictures; only needed to add or change one |
 | `js/net.js` | Checking whether the internet really works |
 | `js/help.js` | Help window |
+| `js/checkphone.js` | Check my phone: tests location, compass, sound and so on |
 | `js/settings.js` | Easier to use: text size, contrast, feet and miles |
 | `js/guide.js` | When to say a direction, or signal facing the right way |
 | `js/voice.js` | Speaking, buzzing and beeping |

@@ -3,7 +3,7 @@
 //
 // IMPORTANT: after changing ANY file, increase VERSION by one. Phones keep
 // using the old copy until this number changes.
-const VERSION = 22;
+const VERSION = 23;
 
 const APP_CACHE = `ping-app-${VERSION}`;
 const APP_FILES = [
@@ -13,6 +13,7 @@ const APP_FILES = [
   './manifest.webmanifest',
   './js/app.js',
   './js/arrowcheck.js',
+  './js/checkphone.js',
   './js/compass.js',
   './js/geo.js',
   './js/guide.js',

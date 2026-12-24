@@ -260,23 +260,38 @@ export function createPicker(container, centre, people, { onMoved, onTouched }) 
     dot.setLabel(label);
     dot.moveTo(map, place);
   }
-  map.on('click', ({ lngLat }) => { onTouched(); map.easeTo({ center: lngLat, duration: 300 }); });
+  let goingTo = null; // where it's moving to, if it is
+  const go = (center) => {
+    map.easeTo({ center, duration: 300 });
+    goingTo = center;
+  };
+  map.on('click', ({ lngLat }) => { onTouched(); go(lngLat); });
+  map.getCanvas().addEventListener('keydown', ({ key }) => { if (key.startsWith('Arrow')) onTouched(); });
   map.on('dragstart', onTouched);
-  map.on('moveend', onMoved);
+  map.on('moveend', () => { goingTo = null; onMoved(); });
   map.getCanvas().setAttribute('aria-label', 'Map. Use the arrow keys to move the meeting point.');
   return {
     centre() {
       const { lat, lng } = map.getCenter().wrap();
       return { lat, lng };
     },
-    goTo({ lat, lng }) { map.easeTo({ center: [lng, lat], duration: 300 }); },
+    goTo({ lat, lng }) { go([lng, lat]); },
     /** Move the place by this many metres. */
     nudge(north, east) {
       const { lat, lng } = map.getCenter();
       map.jumpTo({ center: [lng + east / (111195 * Math.max(0.01, Math.cos((lat * Math.PI) / 180))), lat + north / 111195] });
     },
-    /** How much of each edge is covered, so the middle is the middle of what's left. */
-    setCovered(edges) { map.setPadding(edges); },
+    /**
+     * How much of each edge is covered, so the place is in the middle of what's
+     * left. Answers where that is on the map, which is where the pin belongs.
+     */
+    setCovered(edges) {
+      const old = map.getPadding();
+      if (Object.keys(edges).some((side) => Math.abs(edges[side] - old[side]) > 0.5)) {
+        map.jumpTo({ center: goingTo ?? map.getCenter(), padding: edges });
+      }
+      return map.project(map.getCenter());
+    },
     close() { map.remove(); },
   };
 }

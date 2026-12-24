@@ -13,6 +13,7 @@ import { THERE_M, createMeetup, previewShare } from './meetup.js';
 import { sendStops, stopsWaiting } from './stops.js';
 import { createArrowCheck } from './arrowcheck.js';
 import { takeBestReading, watchLocation } from './location.js';
+import { setUpCheck } from './checkphone.js';
 import { createCompass } from './compass.js';
 import { createBackdrop, createMap, createPicker } from './map.js';
 import { keepMapAround } from './tiles.js';
@@ -22,17 +23,21 @@ import { isIphone, openHelp } from './help.js';
 import { createFacingSignal, createSpokenGuide } from './guide.js';
 import { changeSetting, moreContrast, onSettings, settings } from './settings.js';
 import {
-  buzz, canSpeak, isSpeechBlocked, prepareSound, signalFacing, speak, stopSpeaking, unlockSpeech, whenSpeechBlocked,
+  buzz, canSpeak, isSpeechBlocked, prepareSound, signalFacing, signalTrouble, speak, stopSpeaking, unlockSpeech, whenSpeechChanges,
 } from './voice.js';
 import magnetic from '../vendor/magvar.js';
 
 const POOR_ACCURACY_M = 30;
 const WEAK_GPS_M = 50;
-const WALKING_MS = 0.8; // metres a second
+const WALKING_MS = 0.6; // metres a second
+const STOPPED_MS = 0.4;
+const COURSE_FRESH_MS = 4000;
+const SIDE_LOST_MS = 4000;
 const STALE_MS = 30000;
 const SHARE_FRESH_MS = 3 * 60000;
 const LIVE_NOW_MS = 50000;
 const BANNER_MS = 15000;
+const NUDGE_M = 10;
 const CHANGED = [200, 100, 200]; // how it buzzes when something has changed
 const OLD_SHARE_MS = 30 * 60000;
 
@@ -137,12 +142,14 @@ $('message-how').onclick = () => { $('message').close(); openHelp(helpTopic); };
 /** A short message that goes away by itself, so walking isn't interrupted. */
 let bannerTimer;
 let bannerLines = [];
+let bannerMissed = false; // it appeared behind a box, where screen readers can't see it
 function showBanner(text) {
   if (!bannerLines.includes(text)) bannerLines.push(text);
   bannerLines = bannerLines.slice(-3);
   setText('banner', bannerLines.join('\n'));
   $('banner').classList.add('showing');
   if (settings.speak) speak(text, { important: true });
+  bannerMissed = Boolean(document.querySelector('dialog[open]'));
   hideBannerLater();
 }
 function hideBannerLater() {
@@ -168,7 +175,11 @@ $('speak').onclick = (event) => {
   if (event === unlockedBy) return; // this tap was to start speaking again
   choose('speak', !settings.speak);
 };
-$('say-again').onclick = () => { spokenGuide.reset(); requestDraw(); };
+$('say-again').onclick = () => {
+  if (finding?.near) finding.readNote = true;
+  spokenGuide.reset();
+  requestDraw();
+};
 
 const CARE = "Ping points in a straight line. It doesn't know about roads, steps or water, so take care.";
 
@@ -177,11 +188,19 @@ function choose(name, on) {
   changeSetting(name, on);
   if (name === 'speak') {
     spokenGuide.reset();
-    setText('spoken', ''); // or a screen reader could find an old direction there
+    announce(''); // or a screen reader could find an old direction there
     if (on) speak(`Speaking directions. ${CARE}`, { important: true });
     else stopSpeaking();
   }
   if (name === 'facing' && on) showFacing();
+}
+
+/** For screen readers. Emptied first, or they'd ignore the same words again. */
+let announcing;
+function announce(text) {
+  clearTimeout(announcing);
+  setText('spoken', '');
+  if (text) announcing = setTimeout(() => setText('spoken', text), 100);
 }
 
 const isSpeaking = () => settings.speak && canSpeak && !isSpeechBlocked();
@@ -190,8 +209,7 @@ const spokenGuide = createSpokenGuide((text) => {
   // Nothing behind a box is read out, so wait until it's closed.
   if (document.querySelector('dialog[open]')) return false;
   if (isSpeaking()) return speak(text);
-  // Screen readers read this out by themselves.
-  setText('spoken', cautioned ? text : `${text} ${CARE}`);
+  announce(cautioned ? text : `${text} ${CARE}`);
   cautioned = true;
   return true;
 });
@@ -206,31 +224,42 @@ function showFacing() {
 let unlockedBy = null;
 addEventListener('click', (event) => {
   if (settings.facing) prepareSound();
-  if (!settings.speak || !isSpeechBlocked()) return;
-  unlockSpeech();
+  if (!settings.speak || !unlockSpeech()) return;
   unlockedBy = event;
-  setText('spoken', '');
+  announce('');
   spokenGuide.reset();
   showSpeaker();
   requestDraw();
 }, { capture: true });
-whenSpeechBlocked((text) => {
-  if (!settings.speak) return;
-  setText('spoken', text);
+let wasBlocked = false;
+whenSpeechChanges(({ blocked, lost }) => {
   showSpeaker();
+  if (!settings.speak) return;
+  if (blocked && !wasBlocked) {
+    signalTrouble();
+    if (lost) announce(lost);
+  } else if (lost || wasBlocked) { // a hiccup, or it's working again: say where to go now
+    announce('');
+    spokenGuide.reset();
+    requestDraw();
+  }
+  wasBlocked = blocked;
 });
 function showSpeaker() {
   const finding = document.body.dataset.showing === 'finding';
   $('speak').hidden = !finding || !canSpeak;
   $('speak').setAttribute('aria-pressed', settings.speak);
-  $('speak-label').hidden = !(settings.speak && isSpeechBlocked());
+  const needsTap = settings.speak && isSpeechBlocked();
+  $('speak-label').hidden = !needsTap;
+  if (needsTap) $('speak').removeAttribute('aria-label'); // its name is what it shows
+  else $('speak').setAttribute('aria-label', 'Speak directions');
   $('say-again').hidden = !finding || !isSpeaking();
 }
 
 // When a box closes: say what was waiting behind it.
 document.addEventListener('close', () => {
-  const waiting = bannerLines.join('\n');
-  if (waiting) {
+  if (bannerMissed) {
+    bannerMissed = false;
     setText('banner', '');
     setTimeout(() => { if (bannerLines.length) setText('banner', bannerLines.join('\n')); }, 100);
   }
@@ -258,6 +287,7 @@ onSettings(() => {
   if (moreContrast.matches) contrast.checked = true;
   $('speak-setting').hidden = !canSpeak;
   showSpeaker();
+  for (const el of document.querySelectorAll('[data-nudge]')) el.setAttribute('aria-label', `${el.textContent} ${sayDistance(NUDGE_M)}`);
   for (const el of document.querySelectorAll('[data-metres]')) el.textContent = roughDistance(Number(el.dataset.metres));
 });
 
@@ -607,7 +637,8 @@ function listPeople(people, meet) {
     list.replaceChildren();
   }
   for (const row of [...list.children]) if (!people.some((p) => p.id === row.dataset.id)) row.remove();
-  for (const { id } of people.slice(list.children.length)) {
+  for (const { id } of people) {
+    if ([...list.children].some((row) => row.dataset.id === id)) continue;
     const row = document.createElement('li');
     row.dataset.id = id;
     if (!meet) {
@@ -689,20 +720,26 @@ $('pick-friend').onchange = () => {
   if (person) picker.goTo(person);
 };
 for (const button of document.querySelectorAll('[data-nudge]')) {
-  button.onclick = () => picker?.nudge(...button.dataset.nudge.split(',').map(Number));
+  button.onclick = () => {
+    $('pick-friend').value = ''; // the pin isn't there any more
+    picker?.nudge(...button.dataset.nudge.split(',').map((way) => way * NUDGE_M));
+  };
 }
 /** Put the pin in the middle of the part of the map that isn't covered. */
 function fitPicker() {
   if (!picker) return;
+  const all = $('pick-map').getBoundingClientRect();
   const card = $('pick-card').getBoundingClientRect();
   const actions = $('pick-actions').getBoundingClientRect();
-  const edges = sideways.matches
-    ? { left: card.right, top: 0, right: 0, bottom: innerHeight - actions.top }
-    : { left: 0, top: card.bottom, right: 0, bottom: innerHeight - actions.top };
-  $('pick-pin').style.left = `${(edges.left + innerWidth - edges.right) / 2}px`;
-  $('pick-pin').style.top = `${(edges.top + innerHeight - edges.bottom) / 2}px`;
+  const within = (edge, size) => Math.max(0, Math.min(edge, size - 60)); // there's always some map left
+  const edges = { left: 0, top: 0, right: 0, bottom: within(all.bottom - actions.top, all.height) };
+  if (sideways.matches) edges.left = within(card.right - all.left, all.width);
+  else edges.top = within(card.bottom - all.top, all.height - edges.bottom);
   document.body.style.setProperty('--pick-actions', `${edges.bottom}px`);
-  picker.setCovered(edges);
+  // The pin goes wherever the map says its middle is, so what's sent is what's shown.
+  const middle = picker.setCovered(edges);
+  $('pick-pin').style.left = `${all.left + middle.x}px`;
+  $('pick-pin').style.top = `${all.top + middle.y}px`;
 }
 new ResizeObserver(fitPicker).observe($('pick-card'));
 new ResizeObserver(fitPicker).observe($('pick-actions'));
@@ -1081,6 +1118,7 @@ function aimAt(spot) {
   const mine = finding.kind === 'mine';
   const meeting = spot.via === 'meet';
   finding.near = false;
+  finding.readNote = finding.mentionedNote = false;
   spokenGuide.reset(); // say the new direction, even if it's in the same words
   setText('back', mine ? "I'm back" : meeting ? 'Finish' : 'Found them');
   map?.startOver();
@@ -1120,7 +1158,7 @@ function endFinding() {
   $('confirm-back').close();
   if (settings.speak) stopSpeaking();
   spokenGuide.reset();
-  setText('spoken', '');
+  announce('');
   letScreenSleep();
 }
 
@@ -1193,18 +1231,32 @@ function guideWithoutLooking(place, bearing, here, stale) {
     spokenGuide.update({ words: 'Waiting for GPS' });
     return;
   }
-  // Without a compass, the way they're walking tells us left from right.
-  const walking = relative === null && here.course !== null && here.speed > WALKING_MS;
-  const side = relative ?? (walking ? wrap180(bearing - here.course) : null);
+  // Without a compass, the way they're walking tells us left from right, but
+  // only while they're walking: a moment later they may have turned.
+  const moving = here.course !== null && Date.now() - here.at < COURSE_FRESH_MS
+    && here.speed > (finding.walking ? STOPPED_MS : WALKING_MS);
+  finding.walking = moving;
+  const byWalking = relative === null && bearing !== null && moving;
+  const side = byWalking ? wrap180(bearing - here.course) : relative;
+  if (side !== null) finding.sideAt = Date.now();
+  // The compass or GPS coming and going shouldn't be read out each time.
+  else if (place === 'far' && Date.now() - (finding.sideAt ?? 0) < SIDE_LOST_MS) return;
   // "Turn right" could sound like an instruction to step into the road.
-  const words = side === null ? `Head ${directionWord(bearing)}` : turnWords(side).replace(/^Turn /, "It's to your ");
+  let words = side === null ? `Head ${directionWord(bearing)}` : turnWords(side).replace(/^Turn /, "It's to your ");
+  if (byWalking) words = `From the way you're walking, ${words[0].toLowerCase()}${words.slice(1)}`;
   const range = sayDistance(errorRange(spot, here));
 
   if (place === 'near') {
-    const note = spot.note ? `. ${kind === 'mine' ? 'Your note says' : 'The message says'}: ${spot.note}` : '';
-    // Any closer than this, GPS can't tell which side it's on.
-    const which = distanceBetween(here, spot) > errorRange(spot, here) / 2 ? `. ${words}` : '. Look around';
-    spokenGuide.update({ key: 'near', words: `You're nearly there, within about ${range}${which}${note}` });
+    // Notes can be private, such as a door code, so they're only read when asked for.
+    let note = '';
+    if (spot.note && finding.readNote) note = `. ${kind === 'mine' ? 'Your note says' : 'The message says'}: ${spot.note}`;
+    else if (spot.note && isSpeaking() && !finding.mentionedNote) note = `. There's a ${kind === 'mine' ? 'note' : 'message'}. Tap Say again to hear it`;
+    // No direction: this close, GPS can't tell which side it's on.
+    const said = spokenGuide.update({ key: 'near', words: `You're nearly there, within about ${range}. Look around${note}` });
+    if (said) {
+      if (note && !finding.readNote) finding.mentionedNote = true;
+      finding.readNote = false;
+    }
   } else if (place === 'vague') {
     const rough = here.accuracy > ROUGH_M ? '. Turn on Precise Location in your phone\'s settings' : '';
     spokenGuide.update({ key: 'vague', words: `It's somewhere within about ${range}. GPS isn't exact enough to say more${rough}` });
@@ -1435,6 +1487,7 @@ $('no-signal').onclick = () => showMessage(
   'The arrow and distance still work. The map only shows the area around your spot and the parts you have already looked at.',
 );
 $('open-help').onclick = () => openHelp();
+setUpCheck({ startCompass: () => compass.start(), compassStatus: () => compassStatus });
 
 if ('serviceWorker' in navigator) {
   const opened = Date.now();

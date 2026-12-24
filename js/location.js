@@ -7,6 +7,7 @@ const GPS_OPTIONS = { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 };
 const RESTART_AFTER_MS = 20000;
 const OLD_FIX_MS = 10000;
 const FIRST_OLD_MS = 30000;
+const LATEST_MS = 120000; // it's shown as old after 30 seconds
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SECOND_LOOK_MS = 2500;
 const numberOrNull = (n) => (Number.isFinite(n) ? n : null);
@@ -84,7 +85,7 @@ export function watchLocation({ onReading, onProblem, startWithLatest = false })
 
   document.addEventListener('visibilitychange', onVisible);
   start();
-  if (startWithLatest && latest && Date.now() - latest.at < FIRST_OLD_MS) {
+  if (startWithLatest && latest && Date.now() - latest.at < LATEST_MS) {
     const recent = latest;
     queueMicrotask(() => { if (newest === -Infinity && !stopped) onReading(recent); });
   }

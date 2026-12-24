@@ -238,12 +238,11 @@ const site = http.createServer((q, r) => {
     // Without dragging: a friend's place, a tap, or the arrow keys.
     await anna.page.selectOption('#pick-friend', { label: 'Where Ben is' });
     await until('pin goes to Ben, and says where', async () => (await text(anna.page, 'pick-where')) === 'The pin is 300 m north of you.');
-    await anna.page.selectOption('#pick-friend', { index: 0 }).catch(() => {});
     await anna.page.click('#pick-steps summary');
     await anna.page.click('#pick-me');
     await until('small steps: starts at me', async () => (await text(anna.page, 'pick-where')).startsWith('The pin is where you are'));
-    await anna.page.click('[data-nudge="0,10"]');
-    await anna.page.click('[data-nudge="0,10"]');
+    await anna.page.click('[data-nudge="0,1"]');
+    await anna.page.click('[data-nudge="0,1"]');
     await until('small steps move it', async () => (await text(anna.page, 'pick-where')) === 'The pin is 20 m east of you.');
     await anna.page.click('#pick-steps summary');
     // Whatever the size, the pin is on uncovered map and nothing is on top of the buttons.
@@ -276,7 +275,9 @@ const site = http.createServer((q, r) => {
     await wait(500);
     assert.ok((await text(anna.page, 'pick-where')).startsWith('The pin is 20 m east'), 'resizing does not move the place');
     await anna.page.click('#pick-map', { position: { x: 100, y: 500 } });
-    await until('tapping moves it', async () => !(await text(anna.page, 'pick-where')).includes('300 m north '));
+    const untapped = 'The pin is 20 m east of you.';
+    await until('tapping moves it', async () => (await text(anna.page, 'pick-where')) !== untapped);
+    assert.equal(await anna.page.inputValue('#pick-friend'), '', 'and the pin no longer says it is where Ben is');
     await anna.page.click('#pick-me');
     await until('back to me', async () => (await text(anna.page, 'pick-where')).startsWith('The pin is where you are.'));
     await anna.page.focus('#pick-map canvas');
@@ -368,7 +369,8 @@ const site = http.createServer((q, r) => {
     await until('so is Dan, who only follows', says(dan, 'message-text', 'Ben chose a meeting point'));
     await anna.page.click('#message-ok');
     await anna.page.click('#live-go');
-    await until('Anna goes to where Ben chose', async () => (await text(anna.page, 'saved-ago')) === 'Meeting point' && (await text(anna.page, 'distance')) === '100 m');
+    await until('Anna goes to where Ben chose', async () => ((await text(anna.page, 'saved-ago')) === 'Meeting point' && (await text(anna.page, 'distance')) === '100 m')
+      || `${await text(anna.page, 'saved-ago')}, ${await text(anna.page, 'distance')}`);
     // Carl chooses last, then stops sharing. His choice stays, for newcomers too.
     await carl.page.click('#message-ok');
     await pick(carl);
@@ -559,7 +561,11 @@ const site = http.createServer((q, r) => {
   });
 
   // ONLY=2 runs just the third scenario.
-  await Promise.all(scenarios.filter((_, i) => !process.env.ONLY || String(i) === process.env.ONLY).map((run) => run()));
+  // A few at a time, or they slow each other down and fail for no reason.
+  const waiting = scenarios.filter((_, i) => !process.env.ONLY || String(i) === process.env.ONLY);
+  await Promise.all(Array.from({ length: Number(process.env.AT_ONCE || 3) }, async () => {
+    while (waiting.length) await waiting.shift()();
+  }));
   await browser.close();
   site.close();
   tidyUp();

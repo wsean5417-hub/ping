@@ -150,6 +150,15 @@ const COMPASS = `
       assert.ok(await fits(), 'still fits');
       await shot('safari-4-bigger');
       await page.click('#open-help');
+      await page.evaluate(() => window.face(180));
+      await page.click('#check-phone');
+      await until('phone check finishes', async () => (await text('check-summary')).startsWith('Finished'), 30000);
+      const found = await page.locator('#check-list li').allInnerTexts();
+      console.log('#', found.map((t) => t.replace(/\s+/g, ' ')).join('\n# '));
+      assert.ok(found.some((t) => t.includes('Location: works')) && found.some((t) => t.includes('Compass: works')), found.join());
+      await shot('safari-6-check');
+      await page.click('#check-close');
+      await page.click('#open-help');
       await page.keyboard.press('Escape');
       await until('Escape closes Help', async () => !(await seen('help')));
       await ctx.close();

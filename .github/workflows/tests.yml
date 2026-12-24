@@ -13,6 +13,7 @@ defaults:
 env:
   PLAYWRIGHT: 1.63.0
   PATIENCE: 3 # GitHub's computers are slower
+  AT_ONCE: 2
   SHOTS: ${{ github.workspace }}/screenshots
 
 jobs:

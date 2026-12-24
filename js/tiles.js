@@ -80,9 +80,20 @@ export function tilesAround({ lat, lng }, metres, z = MAX_ZOOM) {
  * About 1 km around it in detail, and a few wider views for zooming out.
  * Returns false if some of it couldn't be fetched.
  */
-export async function keepMapAround(spot) {
+const mapToKeep = (spot) => {
   const metres = navigator.connection?.saveData ? 0 : 1000;
-  const wanted = [MAX_ZOOM, 13, 12, 11, 10, 8].flatMap((z) => tilesAround(spot, metres, z));
+  return [MAX_ZOOM, 13, 12, 11, 10, 8].flatMap((z) => tilesAround(spot, metres, z));
+};
+export async function keepMapAround(spot) {
+  const wanted = mapToKeep(spot);
   const results = await Promise.allSettled(wanted.map(([z, x, y]) => get(tileUrl(z, x, y), FRESH_MS)));
   return results.every((one) => one.status === 'fulfilled');
+}
+
+/** How much of the map around a spot is on this phone: { kept, wanted } */
+export async function countKeptMap(spot) {
+  const wanted = mapToKeep(spot);
+  const cache = await caches.open(CACHE);
+  const found = await Promise.all(wanted.map(([z, x, y]) => cache.match(tileUrl(z, x, y))));
+  return { kept: found.filter(Boolean).length, wanted: wanted.length };
 }

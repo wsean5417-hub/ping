@@ -43,6 +43,17 @@ export const isSpotStored = () => !memory.has(KEY);
 /** False if anything would be lost by reloading the page. */
 export const isEverythingStored = () => memory.size === 0;
 
+/** Can this phone store things at all? Private browsing can stop it. */
+export function canRemember() {
+  try {
+    localStorage.setItem('ping.test', '1');
+    localStorage.removeItem('ping.test');
+    return isEverythingStored();
+  } catch {
+    return false;
+  }
+}
+
 function load(key) {
   if (memory.has(key)) return validSpot(memory.get(key));
   try {

@@ -185,6 +185,16 @@ test('spoken directions are calm, and repeat only when useful', async () => {
   guide.update({ words: 'Straight ahead', metres: 130, distance: '130 metres', extra: 'GPS is weak' }, 182000);
   guide.reset();
   at(182100, 'Straight ahead', 900); // a new target, in the same words
+  // A warning isn't repeated each time it comes and goes, but does come back later.
+  guide.reset();
+  const before = said.length;
+  const warn = (now, extra) => guide.update({ words: 'Turn left', metres: 130, distance: '130 metres', extra }, now);
+  for (let t = 300000; t < 360000; t += 2000) warn(t, (t / 2000) % 2 ? 'GPS is weak' : 'Compass unsure');
+  assert.equal(said.slice(before).filter((t) => t.includes('GPS is weak')).length, 1);
+  assert.equal(said.slice(before).length, 2);
+  warn(700000, 'GPS is weak');
+  assert.match(said.pop(), /GPS is weak/);
+  said.length = before;
   assert.deepEqual(said, ['Turn right. 200 metres.', 'Straight ahead. 197 metres.', '140 metres. Straight ahead.', 'Turn left. 130 metres.',
     '130 metres. Turn left.', 'Turn left. 130 metres. GPS is weak.', 'Straight ahead. 130 metres.', 'Straight ahead. 900 metres.']);
 

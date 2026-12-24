@@ -173,10 +173,10 @@
         <details id="pick-steps">
           <summary>Move the pin in small steps</summary>
           <div class="row pair">
-            <button data-nudge="10,0" aria-label="North 10 metres">North</button>
-            <button data-nudge="-10,0" aria-label="South 10 metres">South</button>
-            <button data-nudge="0,-10" aria-label="West 10 metres">West</button>
-            <button data-nudge="0,10" aria-label="East 10 metres">East</button>
+            <button data-nudge="1,0">North</button>
+            <button data-nudge="-1,0">South</button>
+            <button data-nudge="0,-1">West</button>
+            <button data-nudge="0,1">East</button>
           </div>
         </details>
       </div>
@@ -190,9 +190,12 @@
     <!-- A friend's location has arrived -->
     <section data-screen="received" hidden>
       <div id="received-sheet" class="sheet">
-        <h1 id="received-title" tabindex="-1"></h1>
-        <p id="received-note" class="said" hidden></p>
-        <p id="received-about" role="status"></p>
+        <!-- Read out together, as they arrive a moment after the screen does. -->
+        <div role="status" aria-atomic="true">
+          <h1 id="received-title" tabindex="-1"></h1>
+          <p id="received-note" class="said" hidden></p>
+          <p id="received-about"></p>
+        </div>
         <p id="received-ends" class="quiet" hidden></p>
         <p id="received-replaces" class="quiet" hidden>This replaces the last spot a friend sent you. Your own spot isn't affected.</p>
         <button id="received-go" class="big primary">Guide me there</button>
@@ -287,11 +290,12 @@
 
   <dialog id="help" aria-labelledby="help-title">
     <h2 id="help-title">Help and settings</h2>
+    <button id="check-phone" class="wide">Check my phone</button>
     <details id="help-easier">
       <summary>Make Ping easier to use</summary>
       <div id="speak-setting">
         <label class="switch"><span>Speak directions</span><input type="checkbox" role="switch" data-setting="speak"></label>
-        <p class="quiet">Reads out directions and distances as you walk. You can also tap the speaker on the map screen. If it says <b>Tap to hear</b>, your phone needs a tap before it will speak.</p>
+        <p class="quiet">Reads out directions and distances as you walk. You can also tap the speaker on the map screen. If it says <b>Tap to hear</b>, your phone needs a tap before it will speak. Notes are only read out if you tap <b>Say again</b> when you're nearly there.</p>
         <p class="quiet">If you use VoiceOver or TalkBack, leave this off. They read out Ping's directions already.</p>
       </div>
       <label class="switch"><span>Tell me when I'm facing the right way</span><input type="checkbox" role="switch" data-setting="facing"></label>
@@ -370,6 +374,15 @@
       <p>Your spot and note stay on this phone unless you choose to send your location. After you tap <b>I'm back</b>, Ping keeps them for a day in case it was a mistake, unless you tap <b>Delete</b>. The map comes from OpenFreeMap, which can see roughly which area you look at.</p>
     </details>
     <button id="close-help" class="big primary">Close</button>
+  </dialog>
+
+  <dialog id="check" aria-labelledby="check-title">
+    <h2 id="check-title" tabindex="-1" autofocus>Check my phone</h2>
+    <p id="check-summary" role="status"></p>
+    <ul id="check-list"></ul>
+    <button id="check-again" class="wide">Check again</button>
+    <button id="check-copy" class="wide" hidden>Copy results</button>
+    <button id="check-close" class="big primary">Close</button>
   </dialog>
 
   <noscript>Ping needs JavaScript. Please turn it on in your browser settings.</noscript>

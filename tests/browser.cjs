@@ -109,13 +109,37 @@ const until = async (what, fn, ms = 9000) => {
     window.said = []; window.buzzes = []; window.beeps = 0;
     window.announced = [];
     addEventListener('DOMContentLoaded', () => { const el = document.querySelector('#spoken'); new MutationObserver(() => { if (el.textContent) window.announced.push(el.textContent); }).observe(el, { childList: true }); });
-    Object.defineProperty(window, 'speechSynthesis', { value: { cancel() {}, speak(u) {
-      // Like an iPhone when window.silent: nothing happens, not even an error, until it's asked to in a tap.
-      if (window.silent && !navigator.userActivation.isActive) return;
-      window.silent = false;
-      if (u.volume !== 0) window.said.push(u.text);
-      setTimeout(() => { u.onstart?.(); u.onend?.(); }, 50);
-    } } });
+    // A pretend voice that behaves like a phone's: one thing at a time, it can be slow,
+    // fail or be cut off, and it can refuse (without saying so) until there's a real tap.
+    window.voice = { delay: 20, length: 50, needsTap: false, error: '', cut: [] };
+    {
+      let tapping = false, line = [], busy = null;
+      addEventListener('click', (e) => { if (e.isTrusted) { tapping = true; setTimeout(() => { tapping = false; }); } }, true);
+      const next = () => {
+        if (busy || !line.length) return;
+        const u = busy = line.shift();
+        setTimeout(() => {
+          if (busy !== u) return;
+          if (window.voice.error) { busy = null; u.onerror?.({ error: window.voice.error }); return next(); }
+          if (u.volume !== 0) window.said.push(u.text);
+          u.started = true;
+          u.onstart?.({});
+          setTimeout(() => { if (busy === u) { busy = null; u.onend?.({}); next(); } }, window.voice.length);
+        }, window.voice.delay);
+      };
+      Object.defineProperty(window, 'speechSynthesis', { value: {
+        cancel() {
+          if (busy?.started) window.voice.cut.push(busy.text);
+          for (const u of [busy, ...line]) u && setTimeout(() => u.onerror?.({ error: 'canceled' }));
+          busy = null; line = [];
+        },
+        speak(u) {
+          if (window.voice.needsTap && !tapping) return;
+          window.voice.needsTap = false;
+          line.push(u); next();
+        },
+      } });
+    }
     navigator.vibrate = (p) => { window.buzzes.push(p); return true; };
     const start = OscillatorNode.prototype.start;
     OscillatorNode.prototype.start = function (...a) { window.beeps++; return start.apply(this, a); };
@@ -165,10 +189,10 @@ const until = async (what, fn, ms = 9000) => {
     await ctx.setGeolocation({ ...north(1500), accuracy: 2000 });
     await until('honest about rough GPS', async () => /^It's somewhere within about 1\.2 miles\. GPS isn't exact enough to say more\. Turn on Precise/.test((await said()).at(-1)));
     await ctx.setGeolocation(north(200));
-    await ctx.addInitScript('window.silent = true;');
+    await ctx.addInitScript('window.voice.needsTap = true;');
     await page.reload();
-    await until('says when it needs a tap to speak', () => page.locator('#speak-label').isVisible());
-    assert.match(await text('spoken'), /660 feet/, 'screen readers get it meanwhile');
+    await until('says when it needs a tap to speak', () => page.locator('#speak-label').isVisible(), 16000);
+    await until('screen readers get it meanwhile', async () => /660 feet/.test(await text('spoken')));
     assert.deepEqual(await said(), []);
     await page.click('#speak');
     await until('a tap starts it again', async () => (await said()).some((t) => t.includes('660 feet')) && !(await page.locator('#speak-label').isVisible()));
@@ -195,6 +219,142 @@ const until = async (what, fn, ms = 9000) => {
     await until('iPhone: beeps when facing the right way', async () => (await page.evaluate(() => window.beeps)) === before + 1);
     await page.click('#go-home');
     await shot('63-contrast-start');
+    await ctx.close();
+  });
+
+  // ---------- Speech when things go wrong ----------
+  const speaking = "localStorage.setItem('ping.settings.v1', JSON.stringify({ speak: true }));";
+  const saidOf = (page) => () => page.evaluate(() => window.said);
+  scenarios.push(async () => { // a slow voice, hiccups, and long messages
+    const { ctx, page, text, seen } = await phone('Pixel 7', { init: listen });
+    const said = saidOf(page);
+    const voice = (change) => page.evaluate((c) => { Object.assign(window.voice, c); }, change);
+    await ctx.setGeolocation(north(200));
+    await turnAndroid(page, 270);
+    await until('slow voice: on the way', async () => (await text('turn')) === 'Turn right');
+    await voice({ delay: 8000, length: 2500 });
+    await page.click('#speak');
+    await until('a very slow voice looks blocked at first', () => seen('speak-label'), 12000);
+    assert.equal(await page.locator('#speak').getAttribute('aria-label'), null, 'its name is what it shows');
+    await voice({ delay: 20 });
+    await until('but directions follow once it starts', async () => (await said()).at(-1) === "It's to your right. 200 metres.");
+    assert.equal(await seen('speak-label'), false);
+    assert.equal((await said()).filter((t) => t.startsWith('Speaking directions')).length, 1, 'said once');
+    assert.deepEqual(await page.evaluate(() => window.voice.cut), [], 'and the warning was not cut off');
+
+    await voice({ error: 'network', length: 50 });
+    await turnAndroid(page, 90);
+    await page.waitForTimeout(3000);
+    await voice({ error: '' });
+    await until('a hiccup is tried again without a tap', async () => (await said()).at(-1) === "It's to your left. 200 metres.");
+    assert.equal(await seen('speak-label'), false);
+
+    const buzzes = await page.evaluate(() => window.buzzes.length);
+    await voice({ error: 'synthesis-failed' });
+    await turnAndroid(page, 270);
+    await until('if it keeps failing, it says so on screen', () => seen('speak-label'), 25000);
+    assert.equal(await page.evaluate(() => window.buzzes.length), buzzes + 1, 'and buzzes, for people not looking');
+    await voice({ error: '' });
+    await page.click('#open-help'); // any tap will do
+    await page.click('#close-help');
+    await until('and any tap brings it back', async () => (await said()).at(-1) === "It's to your right. 200 metres.");
+    await ctx.close();
+  });
+  scenarios.push(async () => { // a message that couldn't be said when Ping opened, then a private note
+    const { ctx, page, text, seen } = await phone('Pixel 7', { address: `${url}#party=1,abc`,
+      init: `${listen} window.voice.needsTap = true; ${speaking}
+        localStorage.setItem('ping.spot.v1', JSON.stringify({ lat: 51.5, lng: -0.12, accuracy: 6, savedAt: Date.now(), note: 'Door code 4821' }));` });
+    const said = saidOf(page);
+    await until('opens with a message', () => seen('message'));
+    assert.deepEqual(await said(), []);
+    await page.click('#message-ok');
+    await until('the first tap says it, though it was early', async () => (await said())[0]?.includes('newer Ping'));
+    if (await seen('to-my-spot')) await page.click('#to-my-spot');
+    await until('nearly there', () => seen('near'));
+    await until('mentions the note', async () => /Look around\. There's a note\. Tap Say again to hear it\.$/.test((await said()).at(-1)));
+    assert.ok(!(await said()).join().includes('4821'), 'but keeps it private');
+    await page.click('#say-again');
+    await until('reads it when asked', async () => (await said()).at(-1).endsWith('Your note says: Door code 4821.'));
+    await page.click('#say-again');
+    await ctx.close();
+  });
+  scenarios.push(async () => { // no compass: left and right from the way they're walking
+    const { ctx, page, text, shot } = await phone('Pixel 7', { init: `${listen} ${speaking}
+      delete window.DeviceOrientationEvent;
+      navigator.geolocation.watchPosition = (ok) => { window.walk = (course, speed) => ok({ timestamp: Date.now(), coords: { latitude: 51.5018, longitude: -0.12, accuracy: 5, heading: course, speed } }); setTimeout(() => window.walk(null, 0), 50); return 1; };
+      localStorage.setItem('ping.settings.v1', JSON.stringify({ speak: true, contrast: true }));` });
+    const said = saidOf(page);
+    await until('says there is no compass', async () => /^Head south\. 200 metres\. This phone has no compass/.test((await said()).at(-1)));
+    await page.evaluate(() => { window.walking = setInterval(() => window.walk(90, 1.2), 500); }); // east, so south is right
+    await until('walking gives left and right', async () => (await said()).some((t) => t.startsWith("From the way you're walking, it's to your right.")) || (await said()).join(' / '), 15000);
+    await page.evaluate(() => { clearInterval(window.walking); });
+    await page.waitForTimeout(8500);
+    await page.click('#say-again');
+    await until('but not after they stop', async () => (await said()).at(-1).startsWith('Head south.'));
+    const ring = () => page.evaluate(() => getComputedStyle(document.querySelector('#dial')).boxShadow);
+    const plain = await ring();
+    await page.evaluate(() => document.querySelector('#dial').classList.add('facing'));
+    assert.notEqual(await ring(), plain, 'the flash shows in stronger contrast');
+    await ctx.close();
+  });
+  scenarios.push(async () => { // compass needs a tap; focus when a button goes
+    const { ctx, page, text, seen } = await phone('iPhone SE (3rd gen)', { init: `${listen} ${speaking}
+      DeviceOrientationEvent.requestPermission = () => window.allow ? Promise.resolve('granted') : Promise.reject(new DOMException('', 'NotAllowedError'));
+      window.face = (h) => setInterval(() => { const e = new Event('deviceorientation'); e.webkitCompassHeading = h; e.webkitCompassAccuracy = 10; dispatchEvent(e); }, 50);` });
+    await ctx.setGeolocation(north(200));
+    await until('says what to tap for the arrow', async () => (await saidOf(page)()).some((t) => t.includes('Tap Turn on the arrow')));
+    await page.focus('#turn-on-arrow');
+    await page.evaluate(() => { window.allow = true; window.face(180); });
+    await page.click('#turn-on-arrow');
+    await until('the button goes', async () => !(await seen('turn-on-arrow')));
+    await until('screen readers keep their place', () => page.evaluate(() => document.activeElement !== document.body && document.activeElement.closest('[data-screen="finding"]') !== null));
+    await ctx.close();
+  });
+
+  // ---------- Check my phone ----------
+  const checked = async (page) => {
+    await until('phone check finishes', async () => (await page.locator('#check-summary').innerText()).startsWith('Finished'), 30000);
+    return Object.fromEntries(await page.locator('#check-list li').evaluateAll((rows) => rows.map((row) => {
+      const [name, words] = row.querySelector('b').textContent.split(': ');
+      return [name, `${words}. ${row.querySelector('p').textContent}`];
+    })));
+  };
+  scenarios.push(async () => {
+    const { ctx, page, text, shot, seen } = await phone('Pixel 7', { init: `${listen} navigator.clipboard.writeText = async (t) => { window.copied = t; };` });
+    await until('check: map is kept', () => page.evaluate(async () => Boolean(navigator.serviceWorker.controller) || (location.reload(), false)));
+    await turnAndroid(page, 180);
+    await page.click('#open-help');
+    await page.click('#check-phone');
+    assert.equal(await seen('help'), false);
+    const good = await checked(page);
+    assert.equal(await text('check-summary'), 'Finished. Your phone is ready for Ping.');
+    assert.deepEqual(Object.values(good).map((t) => t.split('.')[0]), Array(7).fill('works'), JSON.stringify(good));
+    assert.ok((await page.evaluate(() => window.said)).includes('This is Ping. Speech works.'));
+    assert.equal((await page.evaluate(() => window.buzzes)).length > 0, true);
+    await shot('64-check');
+    await page.click('#check-copy');
+    await until('says it copied', async () => (await text('check-summary')).startsWith('Copied'));
+    const copied = await page.evaluate(() => window.copied);
+    assert.ok(/^Ping version \d+\n/.test(copied) && !/51\.5|-0\.12/.test(copied), 'version, but not where they are');
+    await page.click('#check-close');
+    await ctx.close();
+  });
+  scenarios.push(async () => {
+    const { ctx, page, text, shot, seen } = await phone('iPhone SE (3rd gen)', { geo: false, init: `
+      DeviceOrientationEvent.requestPermission = () => Promise.resolve('denied');
+      Object.defineProperty(window, 'speechSynthesis', { value: { cancel() {}, speak() {} } });
+      Storage.prototype.setItem = () => { throw new Error('full'); };` });
+    await page.click('#open-help');
+    await page.click('#check-phone');
+    const bad = await checked(page);
+    assert.match(await text('check-summary'), /^Finished\. Needs fixing: Location, Compass, .*Remembering your spot\.$/);
+    assert.match(bad.Location, /^needs fixing\. Ping isn't allowed/);
+    assert.match(bad.Compass, /^needs fixing\. The arrow is blocked/);
+    assert.match(bad.Speech, /can't speak/);
+    assert.match(bad.Beep, /silent mode/);
+    await shot('65-check-bad');
+    await page.click('#check-list button >> nth=0');
+    assert.ok((await page.locator('#help-location').getAttribute('open')) !== null && !(await seen('check')), 'shows how to fix it');
     await ctx.close();
   });
 
@@ -763,7 +923,11 @@ const until = async (what, fn, ms = 9000) => {
   });
 
   // Each has its own pretend phone, so they can run side by side.
-  await Promise.all(scenarios.map((run) => run()));
+  // A few at a time, or they slow each other down and fail for no reason.
+  const waiting = [...scenarios];
+  await Promise.all(Array.from({ length: Number(process.env.AT_ONCE || 5) }, async () => {
+    while (waiting.length) await waiting.shift()();
+  }));
   await browser.close();
   server.close();
   console.log('All browser checks passed');
