@@ -47,8 +47,7 @@ jobs:
         run: |
           for log in ping live service; do
             [ -f "$log.txt" ] || continue
-            text=$(grep -vE '^(ok |✔|#   )' "$log.txt" | head -n 40 | cut -c1-400)
-            grep -qE 'FAILED|PAGE ERROR|BLOCKED|Error|^not ok' "$log.txt" || text=""
+            text=$(grep -vE '^(ok |✔|#   )' "$log.txt" | head -n 40 | cut -c1-400 || true)
             text=${text//'%'/'%25'}; text=${text//$'\n'/'%0A'}
             [ -z "$text" ] || echo "::error title=$log::$text"
           done
