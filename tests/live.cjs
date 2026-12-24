@@ -242,7 +242,7 @@ const site = http.createServer((q, r) => {
     }
     await anna.page.click('#pick-go');
     await until('Anna is guided to the middle', async () => /^3[34] m$/.test(await text(anna.page, 'distance')));
-    await until('Ben is told', says(ben, 'message-text', 'Anna <i> picked a place to meet'));
+    await until('Ben is told', says(ben, 'message-text', 'Anna <i> chose a meeting point.'));
     await shot(ben.page, '54-told');
     await ben.page.click('#message-ok');
     await until('Ben has his own distance', async () => /^2(6\d|70) m$/.test(await text(ben.page, 'distance')) && (await text(ben.page, 'saved-ago')) === 'Meeting point');
@@ -280,14 +280,14 @@ const site = http.createServer((q, r) => {
     await anna.page.click('#pick-me');
     await wait(700);
     await anna.page.click('#pick-go');
-    await until('Ben is sent to the new place', async () => (await seen(ben.page, 'message')) && (await text(ben.page, 'distance')) === '100 m');
+    await until('Ben is sent to the new place', async () => (await text(ben.page, 'message-text')) === 'Anna <i> changed the meeting point. Your arrow now points to the new place.' && (await text(ben.page, 'distance')) === '100 m');
     await ben.page.click('#message-ok');
     await dan.page.click('#message-ok');
     await wait(1600);
     await anna.page.click('#live-pill');
     await anna.page.click('#live-meet');
     await anna.page.click('#pick-remove');
-    await until('back to following Anna', says(ben, 'message-title', 'No meeting point now'));
+    await until('back to following Anna', says(ben, 'message-text', 'Anna <i> removed the meeting point. Your arrow points to Anna <i> again.'));
     await ben.page.click('#message-ok');
     await until('and says so', async () => (await text(ben.page, 'saved-ago')) === 'Live now' && (await text(ben.page, 'back')) === 'Found them');
 
@@ -301,15 +301,15 @@ const site = http.createServer((q, r) => {
     };
     assert.equal(await seen(dan.page, 'live-pill'), false);
     await pick(ben);
-    await until('Anna is told who chose', says(anna, 'message-text', 'Ben picked a place to meet. Tap Go to meeting point'));
-    await until('so is Dan, who only follows', says(dan, 'message-text', 'Ben picked a place'));
+    await until('Anna is told who chose', says(anna, 'message-text', 'Ben chose a meeting point. Tap Go to meeting point'));
+    await until('so is Dan, who only follows', says(dan, 'message-text', 'Ben chose a meeting point'));
     await anna.page.click('#message-ok');
     await anna.page.click('#live-go');
     await until('Anna goes to where Ben chose', async () => (await text(anna.page, 'saved-ago')) === 'Meeting point' && (await text(anna.page, 'distance')) === '100 m');
     // Carl chooses last, then stops sharing. His choice stays, for newcomers too.
     await carl.page.click('#message-ok');
     await pick(carl);
-    await until('the newest choice wins', says(anna, 'message-text', 'Carl picked a place'));
+    await until('the newest choice wins', says(anna, 'message-text', 'Carl changed the meeting point'));
     await anna.page.click('#message-ok');
     const carls = await text(anna.page, 'distance');
     await wait(2000);
@@ -329,7 +329,7 @@ const site = http.createServer((q, r) => {
     await ben.page.click('#live-pill');
     await ben.page.click('#live-meet');
     await ben.page.click('#pick-remove');
-    await until('Anna is asked who to go to', async () => (await text(anna.page, 'message-text')).startsWith('Choose who to go to') && (await seen(anna.page, 'live-meet')));
+    await until('Anna is asked who to go to', async () => (await text(anna.page, 'message-text')) === 'Ben removed the meeting point. Choose who to go to, or pick a new place.' && (await seen(anna.page, 'live-meet')));
     await anna.page.click('#message-ok');
     await ben.page.click('#live-close');
     await ben.page.click('#to-friend');

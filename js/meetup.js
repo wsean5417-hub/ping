@@ -70,8 +70,8 @@ export function previewShare({ room, key }, { onChange, onEnd }) {
 
 /**
  * onChange()                something to show has changed
- * onMeet(name)              someone chose or removed the meeting point; the name
- *                           may be empty
+ * onMeet(name, hadOne)      someone chose, changed or removed the meeting point;
+ *                           the name may be empty
  * onTarget()                where the arrow should point has moved or changed
  * onLeft(person)            the person we were following stopped sharing
  * onEnd(why, sharing, room) 'ended', 'full', 'failed', 'time' or
@@ -132,6 +132,7 @@ export function createMeetup({ onChange, onMeet, onTarget, onLeft, onEnd }) {
         sendIfNeeded();
       }),
       onPerson: ifMine((id, owner, spot, isNew) => {
+        const hadOne = Boolean(group.meet);
         const newMeet = group.add(id, owner, spot);
         const newOwner = owner && !session.owner && !session.followId;
         if (newOwner) session.followId = id;
@@ -140,7 +141,7 @@ export function createMeetup({ onChange, onMeet, onTarget, onLeft, onEnd }) {
         if (!session) return;
         onTarget();
         // Only who chose it can be the first to tell us, unless we've just joined.
-        if (newMeet) onMeet(isNew ? spot.name || 'Your friend' : '');
+        if (newMeet) onMeet(isNew ? spot.name || 'Your friend' : '', hadOne);
         onChange();
       }),
       onLeft: ifMine((id) => {

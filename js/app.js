@@ -383,18 +383,21 @@ function followTarget() {
 }
 
 /** Someone else chose, moved or removed the meeting point. */
-function explainMeet(name) {
+function explainMeet(name, hadOne) {
   const guided = Boolean(finding) && finding.spot.room === meetup.room;
   if (meetup.meet) {
     let next = 'Go to the main screen to get there.';
-    if (guided) next = 'Your arrow now points there.';
+    if (guided) next = 'Your arrow now points to the new place.';
     else if (isLiveShowing()) next = 'Tap Go to meeting point to get there.';
     else if (meetup.sharing) next = 'Tap the red Live button to get there.';
-    showMessage('Meeting point chosen', `${name ? `${name} picked a place to meet.` : "There's a new place to meet."} ${next}`);
-  } else if (guided) {
-    showMessage('No meeting point now', `Your arrow points to ${meetup.target?.name || 'your friend'} again.`);
-  } else if (document.body.dataset.showing === 'live') {
-    showMessage('No meeting point now', 'Choose who to go to, or pick a new place.');
+    const who = name || 'Someone';
+    if (hadOne) showMessage('Meeting point changed', `${who} changed the meeting point. ${next}`);
+    else showMessage('Meeting point chosen', `${who} chose a meeting point. ${next}`);
+  } else if (hadOne) {
+    let next = '';
+    if (guided) next = ` Your arrow points to ${meetup.target?.name || 'your friend'} again.`;
+    else if (document.body.dataset.showing === 'live') next = ' Choose who to go to, or pick a new place.';
+    showMessage('Meeting point removed', `${name || 'Someone'} removed the meeting point.${next}`);
   }
 }
 
