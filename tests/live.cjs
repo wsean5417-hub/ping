@@ -1,7 +1,8 @@
 // Pretend phones share live with each other through the real service in
 // server/, run on this computer. First: cd server && npm install
 // Or REAL=1 node tests/live.cjs  to test the online service instead.
-const { chromium, devices } = require('playwright');
+// ENGINE=webkit uses Safari's engine.
+const playwright = require('playwright'), { devices } = playwright;
 const { spawn } = require('child_process');
 const http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert/strict');
 
@@ -45,7 +46,7 @@ const site = http.createServer((q, r) => {
   process.on('exit', tidyUp);
   for (let i = 0; !REAL && i < 100 && !(await fetch(`http://localhost:${LIVE_PORT}/`).then((r) => r.ok, () => false)); i++) await wait(250);
 
-  const browser = await chromium.launch(process.env.HTTPS_PROXY && REAL ? { proxy: { server: process.env.HTTPS_PROXY, bypass: 'localhost' } } : {});
+  const browser = await playwright[process.env.ENGINE || 'chromium'].launch(process.env.HTTPS_PROXY && REAL ? { proxy: { server: process.env.HTTPS_PROXY, bypass: 'localhost' } } : {});
   const tile = fs.readFileSync(path.join(__dirname, 'map-tile.pbf'));
   const at = (north, accuracy = 4) => ({ latitude: 51.5 + north / 111195, longitude: -0.12, accuracy });
   const sentToService = [];

@@ -66,7 +66,8 @@ and the newest choice wins; everyone's arrow then points there. Only one tab tak
 ## Tests
 
 `npm test` (needs Node 20+ and Playwright), and `node tests/live.cjs` for live
-sharing (`REAL=1` tests the online service). A real phone outdoors is still the
+sharing (`REAL=1` tests the online service). GitHub runs everything after each push, and
+`tests/safari.cjs` in Safari's engine: see the Actions tab. A real phone outdoors is still the
 only true test of GPS and compass.
 
 ## Credits
