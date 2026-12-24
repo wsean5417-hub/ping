@@ -1,5 +1,6 @@
 // Runs one live share at a time. Everyone with the link follows the owner, or
-// goes to the meeting point if the owner has chosen one. Decides when to send
+// goes to the meeting point if anyone sharing has chosen one. Every phone passes
+// on the newest choice it knows, so it outlasts whoever made it. Decides when to send
 // your position, and remembers the share if Ping is closed. The screens are in
 // app.js. Stopping is in stops.js.
 import { MEET_ACCURACY_M, connect, newShare, newToken, shortName } from './live.js';
@@ -23,9 +24,17 @@ function createGroup(room) {
   return {
     people,
     meet: null, // { lat, lng, savedAt }
-    add(id, isOwner, { meet, ...where }) {
+    meetSetAt: 0, // when it was chosen or removed; the newest wins
+    /** Returns true if this person knew of a newer meeting point. */
+    add(id, isOwner, { meet, meetSetAt, ...where }) {
       people.set(id, { ...where, id, owner: isOwner, via: 'live', room });
-      if (isOwner) this.meet = meet; // only the owner says where to meet
+      return this.setMeet(meet, meetSetAt);
+    },
+    setMeet(meet, setAt) {
+      if (!(setAt > this.meetSetAt)) return false;
+      this.meet = meet;
+      this.meetSetAt = setAt;
+      return true;
     },
     get ownerId() { return owner()?.id ?? null; },
     get ownerName() { return owner()?.name ?? ''; },
@@ -61,13 +70,15 @@ export function previewShare({ room, key }, { onChange, onEnd }) {
 
 /**
  * onChange()                something to show has changed
+ * onMeet(name)              someone chose or removed the meeting point; the name
+ *                           may be empty
  * onTarget()                where the arrow should point has moved or changed
  * onLeft(person)            the person we were following stopped sharing
  * onEnd(why, sharing, room) 'ended', 'full', 'failed', 'time' or
  *                           'no-room-to-share'; were we sharing?
  */
-export function createMeetup({ onChange, onTarget, onLeft, onEnd }) {
-  // { room, key, token, owner, minutes, started, shared, note, name, meet, endsAt, followId }
+export function createMeetup({ onChange, onMeet, onTarget, onLeft, onEnd }) {
+  // { room, key, token, owner, minutes, started, shared, note, name, meet, meetSetAt, endsAt, followId }
   // token: only while sharing. started, shared: the service has let us in.
   let session = null;
   let group = null;
@@ -93,12 +104,17 @@ export function createMeetup({ onChange, onTarget, onLeft, onEnd }) {
     else detach();
   }
 
+  function rememberMeet() {
+    session.meet = group.meet;
+    session.meetSetAt = group.meetSetAt;
+  }
+
   function start(next, people = null) {
     detach();
     session = next;
     group = people ?? createGroup(session.room);
-    if (session.meet) group.meet = session.meet;
-    else session.meet = group.meet;
+    group.setMeet(session.meet, session.meetSetAt);
+    rememberMeet();
     if (!session.owner) session.followId ??= group.ownerId;
     saveLive(session);
     const mine = session; // ignore anything that arrives after leaving this share
@@ -115,15 +131,16 @@ export function createMeetup({ onChange, onTarget, onLeft, onEnd }) {
         sent = null;
         sendIfNeeded();
       }),
-      onPerson: ifMine((id, owner, spot) => {
-        group.add(id, owner, spot);
-        if (owner && !session.owner) {
-          session.followId ??= id;
-          session.meet = group.meet;
-          remember();
-        }
+      onPerson: ifMine((id, owner, spot, isNew) => {
+        const newMeet = group.add(id, owner, spot);
+        const newOwner = owner && !session.owner && !session.followId;
+        if (newOwner) session.followId = id;
+        if (newMeet) rememberMeet();
+        if (newMeet || newOwner) remember();
         if (!session) return;
         onTarget();
+        // Only who chose it can be the first to tell us, unless we've just joined.
+        if (newMeet) onMeet(isNew ? spot.name || 'Your friend' : '');
         onChange();
       }),
       onLeft: ifMine((id) => {
@@ -175,8 +192,9 @@ export function createMeetup({ onChange, onTarget, onLeft, onEnd }) {
     if (!isCurrent()) { detach(); onChange(); return; }
     const before = sent;
     sent = { lat: here.lat, lng: here.lng, when: Date.now() };
-    const { note, name, owner, meet } = session;
-    const extras = { note, name, age: (Date.now() - here.at) / 1000, meet: owner ? meet : null };
+    const { note, name } = session;
+    const { meet, meetSetAt } = group;
+    const extras = { note, name, age: (Date.now() - here.at) / 1000, meet, meetSetAt };
     if (!(await link.send(here, extras).catch(() => false))) {
       sent = before;
     } else if (pushes > 0) { // twice, in case the first arrived too soon to count
@@ -297,11 +315,12 @@ export function createMeetup({ onChange, onTarget, onLeft, onEnd }) {
       if (token) addStop({ room, token, endsAt });
       onChange();
     },
-    /** Owner only: { lat, lng }, or null to go back to following people. */
+    /** Anyone sharing can choose: { lat, lng }, or null to go back to following people. */
     setMeet(place) {
-      if (!session?.owner) return;
-      session.meet = place && { lat: place.lat, lng: place.lng, accuracy: MEET_ACCURACY_M, savedAt: Date.now(), note: '' };
-      group.meet = session.meet;
+      if (!sharing()) return;
+      const meet = place && { lat: place.lat, lng: place.lng, accuracy: MEET_ACCURACY_M, savedAt: Date.now(), note: '' };
+      group.setMeet(meet, Math.max(link.now(), group.meetSetAt + 1));
+      rememberMeet();
       pushes = 2;
       remember();
       sendIfNeeded();

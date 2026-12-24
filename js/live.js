@@ -47,20 +47,22 @@ const label = (room, id) => utf8(`ping-live-1|${room}|${id}`);
 
 /**
  * What's sent: where I am, my message and name, how many seconds old that is,
- * and (from the owner only) where to meet.
+ * and the newest meeting point I know of. meetSetAt is when it was chosen, by
+ * the service's clock: 0 if never, and with no meet if it was removed.
  */
-export async function scramble(session, id, { lat, lng, accuracy }, { note = '', name = '', age = 0, meet = null } = {}) {
+export async function scramble(session, id, { lat, lng, accuracy }, { note = '', name = '', age = 0, meet = null, meetSetAt = 0 } = {}) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const short = (n) => Number(n.toFixed(5));
   const text = JSON.stringify([
-    short(lat), short(lng), Math.ceil(accuracy), note, name, Math.round(age), meet && [short(meet.lat), short(meet.lng)],
+    short(lat), short(lng), Math.ceil(accuracy), note, name, Math.round(age), 
+    meetSetAt ? [meet && short(meet.lat), meet && short(meet.lng), meetSetAt] : null,
   ]);
   const hidden = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv, additionalData: label(session.room, id) }, await readKey(session.key), utf8(text));
   return toText(new Uint8Array([...iv, ...new Uint8Array(hidden)]));
 }
 
-/** Returns a spot, also with { name, meet }, or null if it wasn't scrambled with this key by this person. */
+/** Returns a spot, also with { name, meet, meetSetAt }, or null if it wasn't scrambled with this key by this person. */
 export async function unscramble(session, id, data, savedAt) {
   try {
     const bytes = toBytes(data);
@@ -69,9 +71,11 @@ export async function unscramble(session, id, data, savedAt) {
       await readKey(session.key), bytes.slice(12));
     const [lat, lng, accuracy, note, name, age, meet] = JSON.parse(new TextDecoder().decode(text));
     const seconds = age > 0 ? Math.min(age, DAY_S) : 0;
+    const place = Array.isArray(meet) ? meet : [];
     return validSpot({
       lat, lng, accuracy, note, savedAt: savedAt - seconds * 1000, name: cleanText(name, 20),
-      meet: Array.isArray(meet) ? validSpot({ lat: meet[0], lng: meet[1], accuracy: MEET_ACCURACY_M, savedAt }) : null,
+      meet: validSpot({ lat: place[0], lng: place[1], accuracy: MEET_ACCURACY_M, savedAt }),
+      meetSetAt: Number.isSafeInteger(place[2]) && place[2] > 0 ? place[2] : 0,
     });
   } catch {
     return null;
@@ -81,7 +85,8 @@ export async function unscramble(session, id, data, savedAt) {
 /**
  * Stays connected to a share until close() is called or it ends, reconnecting
  * after lost signal. session.token: also share; without it, only watch.
- *   onStatus(connected)   onJoined(endsAt)   onPerson(id, owner, spot)
+ *   onStatus(connected)   onJoined(endsAt)
+ *   onPerson(id, owner, spot, isNew)   isNew: sent just now, not before we joined
  *   onLeft(id)            onEnd('ended' | 'full' | 'failed' | 'replaced')
  *   isAllowed()           false if we should no longer connect
  */
@@ -154,10 +159,12 @@ export function connect(session, { onStatus, onJoined, onPerson, onLeft, onEnd, 
   }
 
   async function handle(message) {
-    const person = async ({ id, owner, data, at }) => {
+    const person = async ({ id, owner, data, at }, isNew) => {
       if (id === me) return;
       const spot = await unscramble(session, id, data, Math.min(Date.now(), at + clockGap));
-      if (spot && !over) onPerson(id, owner, spot);
+      if (!spot || over) return;
+      // Nobody can choose a place in the future, and so block later choices.
+      onPerson(id, owner, { ...spot, meetSetAt: Math.min(spot.meetSetAt, at) }, isNew);
     };
     if (message.t === 'joined') {
       me = message.you;
@@ -167,8 +174,8 @@ export function connect(session, { onStatus, onJoined, onPerson, onLeft, onEnd, 
       session.started = true;
       onJoined(message.endsAt + clockGap);
       onStatus(true);
-      for (const p of message.people) await person(p);
-    } else if (message.t === 'pos') await person(message);
+      for (const p of message.people) await person(p, false);
+    } else if (message.t === 'pos') await person(message, true);
     else if (message.t === 'left') onLeft(message.id);
     else if (message.t === 'ended') finish('ended');
   }
@@ -189,6 +196,8 @@ export function connect(session, { onStatus, onJoined, onPerson, onLeft, onEnd, 
   open();
 
   return {
+    /** The time by the service's clock, which everyone shares. */
+    now: () => Math.round(Date.now() - clockGap),
     /** Returns true if it was sent. */
     async send(reading, extras) {
       if (!joined || !me) return false;

@@ -310,6 +310,7 @@ const meetup = createMeetup({
     showLiveState();
     keepScreenOn();
   },
+  onMeet: explainMeet,
   onTarget: followTarget,
   onLeft(person) {
     if (finding?.spot.id !== person.id) return;
@@ -353,7 +354,19 @@ const isLiveNow = (person) => Date.now() - person.savedAt < LIVE_NOW_MS;
 /** Point the arrow at the meeting point, or whoever we're following. */
 function followTarget() {
   const target = meetup.target;
-  if (!target || loadFriendSpot()?.room !== target.room) return; // not accepted yet
+  if (!target) {
+    // The meeting point was removed, and we weren't following anyone before it.
+    const last = loadFriendSpot();
+    if (last?.via !== 'meet' || last.ended || last.room !== meetup.room) return;
+    clearFriendSpot();
+    if (finding?.spot.room === last.room) {
+      resume = null;
+      endFinding();
+      showScreen('live');
+    }
+    return;
+  }
+  if (loadFriendSpot()?.room !== target.room) return; // not going there
   saveFriendSpot(target);
   if (finding?.spot.room !== target.room) return;
   const before = finding.spot;
@@ -361,17 +374,28 @@ function followTarget() {
   if (before.id !== target.id) {
     aimAt(target);
     keepMaps();
-    if (target.via === 'meet') {
-      showMessage('Meeting point chosen', `${meetup.ownerName || 'Your friend'} picked a place to meet. Your arrow now points there.`);
-    } else if (before.via === 'meet') {
-      showMessage('No meeting point now', `Your arrow points to ${target.name || 'your friend'} again.`);
-    }
   }
   $('directions').href = directionsUrl(target);
   showNote(target);
   map?.show(target, finding.here);
   showOthers();
   requestDraw();
+}
+
+/** Someone else chose, moved or removed the meeting point. */
+function explainMeet(name) {
+  const guided = Boolean(finding) && finding.spot.room === meetup.room;
+  if (meetup.meet) {
+    let next = 'Go to the main screen to get there.';
+    if (guided) next = 'Your arrow now points there.';
+    else if (isLiveShowing()) next = 'Tap Go to meeting point to get there.';
+    else if (meetup.sharing) next = 'Tap the red Live button to get there.';
+    showMessage('Meeting point chosen', `${name ? `${name} picked a place to meet.` : "There's a new place to meet."} ${next}`);
+  } else if (guided) {
+    showMessage('No meeting point now', `Your arrow points to ${meetup.target?.name || 'your friend'} again.`);
+  } else if (document.body.dataset.showing === 'live') {
+    showMessage('No meeting point now', 'Choose who to go to, or pick a new place.');
+  }
 }
 
 function showOthers() {
@@ -406,7 +430,7 @@ function showLiveState() {
   setText('live-about', about);
   const { meet, people, owner } = meetup;
   $('live-go').hidden = !meet;
-  $('live-meet').hidden = !owner;
+  $('live-meet').hidden = false;
   setText('live-meet', meet ? 'Change meeting point' : 'Choose a meeting point');
   $('live-link').hidden = !owner;
   $('live-link').classList.toggle('primary', !meet && !people.length);
@@ -644,8 +668,7 @@ function showReceivedLive() {
   const { group, endsAt } = received.preview;
   const meeting = target.via === 'meet';
   $('received-go').disabled = false;
-  const name = group.ownerName || 'A friend';
-  setText('received-title', meeting ? `${name} picked a place to meet` : `${name} is sharing their live location`);
+  setText('received-title', meeting ? `Meet ${group.ownerName || 'your friend'} here` : `${group.ownerName || 'A friend'} is sharing their live location`);
   setText('received-note', `“${target.note}”`);
   $('received-note').hidden = !target.note;
   const age = friendAge(target);

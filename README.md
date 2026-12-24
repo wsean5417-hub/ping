@@ -57,8 +57,8 @@ address is `LIVE_SERVICE` in `js/live.js`. The same address must be listed after
 sharing off. A live link is `#live=1,<room>,<key>`. The key is never sent to the
 service, so it can't read positions. It only works while Ping is open on screen.
 
-The owner can choose a meeting point, which travels scrambled with their
-position; everyone's arrow then points there. Only one tab takes part at a time.
+Anyone sharing can choose a meeting point. It travels scrambled with positions,
+and the newest choice wins; everyone's arrow then points there. Only one tab takes part at a time.
 
 ## Tests
 
