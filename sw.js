@@ -2,7 +2,7 @@
 //
 // IMPORTANT: after changing ANY file, increase VERSION by one. Phones keep
 // using the old copy until this number changes.
-const VERSION = 4;
+const VERSION = 5;
 
 const APP_CACHE = `ping-app-${VERSION}`;
 const TILE_CACHE = 'ping-tiles-v1'; // same name as in js/map.js
@@ -20,6 +20,18 @@ const APP_FILES = [
   './js/net.js',
   './js/places.js',
   './js/storage.js',
+  './places/amsterdam.svg',
+  './places/barcelona.svg',
+  './places/cape-town.svg',
+  './places/istanbul.svg',
+  './places/london.svg',
+  './places/new-york.svg',
+  './places/paris.svg',
+  './places/rio.svg',
+  './places/rome.svg',
+  './places/san-francisco.svg',
+  './places/sydney.svg',
+  './places/tokyo.svg',
   './vendor/leaflet.css',
   './vendor/leaflet.js',
   './vendor/magvar.js',

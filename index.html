@@ -18,8 +18,11 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <!-- Map behind the first three screens. Just for looks until a spot is saved. -->
-  <div id="backdrop"></div>
+  <!-- Behind the start screen: a famous street. Behind "Spot saved": the real spot. -->
+  <div id="picture">
+    <p>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, <a href="https://overturemaps.org">Overture Maps</a></p>
+  </div>
+  <div id="backdrop" hidden></div>
 
   <header>
     <span class="name">Ping</span>
@@ -38,11 +41,11 @@
           Remember this spot
         </button>
       </div>
-      <p id="place" class="tag" hidden></p>
       <div class="sheet">
         <h1>Save where you are. Find your way back.</h1>
         <p id="offline-ready" class="quiet" hidden>✓ Ready to work without signal</p>
       </div>
+      <p id="place" class="tag"></p>
     </section>
 
     <!-- 2. Listening to GPS -->

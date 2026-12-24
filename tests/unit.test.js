@@ -62,9 +62,15 @@ test('every app file is saved for offline use', () => {
   const sw = readFileSync('sw.js', 'utf8');
   const listed = [...sw.matchAll(/'\.\/([^']+\.\w+)'/g)].map((m) => m[1]);
   for (const f of listed) assert.ok(existsSync(f), `${f} is listed but missing`);
-  for (const dir of ['js', 'icons', 'vendor']) {
+  for (const dir of ['js', 'icons', 'places', 'vendor']) {
     for (const f of readdirSync(dir)) {
       if (!f.endsWith('.txt')) assert.ok(listed.includes(`${dir}/${f}`), `${dir}/${f} not listed`);
     }
   }
+});
+
+test('every famous place has a picture', async () => {
+  const { PLACES } = await import('../js/places.js');
+  for (const p of PLACES) assert.ok(existsSync(`places/${p.picture}.svg`), p.name);
+  assert.equal(readdirSync('places').length, PLACES.length);
 });

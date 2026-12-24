@@ -26,7 +26,8 @@ A new file must also be added to the list in `sw.js`.
 | `js/geo.js` | Distance, direction and wording |
 | `js/storage.js` | Remembering the spot |
 | `js/map.js` | Backup map |
-| `js/places.js` | Famous streets shown behind the start screen |
+| `js/places.js`, `places/` | Famous streets shown behind the start screen |
+| `tools/draw_places.py` | Draws those pictures; only needed to add a place |
 | `js/net.js` | Checking whether the internet really works |
 | `js/help.js` | Help window |
 | `sw.js` | Opening without signal, and keeping viewed map pictures |
@@ -45,7 +46,8 @@ only true test of GPS and compass.
 
 ## Credits
 
-Map data © OpenStreetMap contributors. Leaflet (BSD-2-Clause) and magvar (MIT)
+Map data © OpenStreetMap contributors. The pictures in `places/` are made from
+Overture Maps data (overturemaps.org), under the Open Database License. Leaflet (BSD-2-Clause) and magvar (MIT)
 are in `vendor/`. OpenStreetMap's free map pictures are for light use; a
 popular app needs its own map provider (change `tileUrl` in `js/map.js` and
 `TILE_HOST` in `sw.js`).

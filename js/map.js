@@ -34,10 +34,10 @@ function addPicture(tile, url, left, top, size) {
  * No signal and this exact tile was never seen? Fill in from saved tiles at
  * other zoom levels: smaller ones shrunk, or a bigger one enlarged.
  */
-async function fillFromSaved(tile, { x, y, z }) {
+async function fillFromSaved(tile, { x, y, z }, tileSize) {
   for (let n = 1; n <= 2; n++) {
     const count = 2 ** n;
-    const size = TILE_SIZE / count;
+    const size = tileSize / count;
     const found = [];
     for (let i = 0; i < count; i++) {
       for (let j = 0; j < count; j++) {
@@ -56,28 +56,36 @@ async function fillFromSaved(tile, { x, y, z }) {
     if (await isSaved(url)) {
       await addPicture(
         tile, url,
-        -(x % count) * TILE_SIZE, -(y % count) * TILE_SIZE, TILE_SIZE * count,
+        -(x % count) * tileSize, -(y % count) * tileSize, tileSize * count,
       ).catch(() => {});
       return;
     }
   }
 }
 
-function createTileLayer(L) {
+/**
+ * sharp: on high-resolution screens, show the next zoom level's pictures at
+ * half size. Crisp, but street names get small and it needs more downloads.
+ */
+function createTileLayer(L, { sharp = false } = {}) {
+  const extraZoom = sharp && devicePixelRatio > 1.3 ? 1 : 0;
+  const tileSize = TILE_SIZE / 2 ** extraZoom;
   const Layer = L.GridLayer.extend({
     createTile(coords, done) {
       const tile = document.createElement('div');
       tile.style.overflow = 'hidden';
-      const count = 2 ** coords.z;
-      const spot = { z: coords.z, x: ((coords.x % count) + count) % count, y: coords.y };
-      addPicture(tile, tileUrl(spot.z, spot.x, spot.y), 0, 0, TILE_SIZE)
-        .catch(() => { this.hasGaps = true; return fillFromSaved(tile, spot); })
+      const z = coords.z + extraZoom;
+      const count = 2 ** z;
+      const spot = { z, x: ((coords.x % count) + count) % count, y: coords.y };
+      addPicture(tile, tileUrl(spot.z, spot.x, spot.y), 0, 0, tileSize)
+        .catch(() => { this.hasGaps = true; return fillFromSaved(tile, spot, tileSize); })
         .finally(() => done(null, tile));
       return tile;
     },
   });
   return new Layer({
-    maxZoom: MAX_ZOOM,
+    tileSize,
+    maxZoom: MAX_ZOOM - extraZoom,
     attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   });
 }
@@ -86,50 +94,30 @@ const pinIcon = (L, className, label) => L.divIcon({
   className: '', html: `<div class="${className}"><span>${label}</span></div>`, iconSize: [0, 0],
 });
 
-/** A still map that sits behind the simple screens. */
+/** A still, sharp map of the saved spot, for behind the "Spot saved" card. */
 export function createBackdrop(element) {
   const L = window.L;
   if (!L) return null;
 
+  const zoom = 17;
   const map = L.map(element, {
     zoomControl: false, dragging: false, touchZoom: false, doubleClickZoom: false,
     scrollWheelZoom: false, boxZoom: false, keyboard: false,
-  }).setView([0, 0], 16);
+  }).setView([0, 0], zoom);
   map.attributionControl.setPrefix(false);
-  const tiles = createTileLayer(L);
+  const tiles = createTileLayer(L, { sharp: true });
   const marker = L.marker([0, 0], {
     icon: pinIcon(L, 'pin-spot', 'Your spot'), interactive: false, keyboard: false,
   });
 
-  /** covered: pixels hidden at the bottom, so the place sits above them. */
-  function look(place, zoom, covered = 0) {
-    map.invalidateSize({ animate: false });
-    const centre = map.project([place.lat, place.lng], zoom).add([0, covered / 2]);
-    map.setView(map.unproject(centre, zoom), zoom, { animate: false });
-    if (!map.hasLayer(tiles)) tiles.addTo(map);
-  }
-
   return {
-    /** Shows one of the places at random and returns it, or null if it can't. */
-    async showAny(places) {
-      const zoom = 16;
-      const shuffled = [...places].sort(() => Math.random() - 0.5);
-      let choice = shuffled[0];
-      if (!navigator.onLine) {
-        // Without internet, only a place seen before will have pictures.
-        choice = null;
-        for (const place of shuffled) {
-          const { x, y } = map.project([place.lat, place.lng], zoom).divideBy(TILE_SIZE).floor();
-          if (await isSaved(tileUrl(zoom, x, y))) { choice = place; break; }
-        }
-      }
-      marker.remove();
-      if (choice) look(choice, zoom);
-      return choice;
-    },
+    /** covered: pixels hidden at the bottom, so the spot sits above them. */
     showSpot(spot, covered) {
+      map.invalidateSize({ animate: false });
+      const centre = map.project([spot.lat, spot.lng], zoom).add([0, covered / 2]);
+      map.setView(map.unproject(centre, zoom), zoom, { animate: false });
       marker.setLatLng([spot.lat, spot.lng]).addTo(map);
-      look(spot, 17, covered);
+      if (!map.hasLayer(tiles)) tiles.addTo(map);
     },
   };
 }

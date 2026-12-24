@@ -28,26 +28,27 @@ function showScreen(name) {
   }
   document.body.dataset.showing = name;
   scrollTo(0, 0);
-  $('backdrop').hidden = name === 'finding'; // that screen has its own map
+  $('picture').hidden = !['start', 'saving'].includes(name);
+  $('backdrop').hidden = name !== 'saved';
 }
 
-// ---------- The map behind the simple screens ----------
+// ---------- Maps behind the simple screens ----------
+
+let place = null;
+function showStart() {
+  showScreen('start');
+  // A different famous street each time. Say where it is, so nobody thinks
+  // Ping has got their location wrong.
+  const others = PLACES.filter((p) => p !== place);
+  place = others[Math.floor(Math.random() * others.length)];
+  $('picture').style.backgroundImage = `url("places/${place.picture}.svg")`;
+  setText('place', `Just for show: ${place.name}`);
+}
 
 let backdrop; // made the first time it's needed
-
-function getBackdrop() {
+function showSpotBehind(spot, covered) {
   if (backdrop === undefined) backdrop = createBackdrop($('backdrop'));
-  return backdrop;
-}
-
-async function showStart() {
-  showScreen('start');
-  $('place').hidden = true;
-  const place = await getBackdrop()?.showAny(PLACES);
-  if (!place) return;
-  // Say where it is, so nobody thinks Ping has got their location wrong.
-  setText('place', `Just for show: ${place.name}`);
-  $('place').hidden = false;
+  backdrop?.showSpot(spot, covered);
 }
 
 // ---------- Messages ----------
@@ -117,7 +118,7 @@ function showSaved(spot, stored) {
   setText('saved-advice', advice);
   $('save-again').hidden = !poor;
   showScreen('saved');
-  getBackdrop()?.showSpot(spot, $('saved-sheet').offsetHeight + 40);
+  showSpotBehind(spot, $('saved-sheet').offsetHeight + 40);
 }
 
 $('remember').onclick = rememberThisSpot;

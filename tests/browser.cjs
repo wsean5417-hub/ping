@@ -4,7 +4,7 @@ const { chromium, devices } = require('playwright');
 const http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert/strict');
 
 const ROOT = path.join(__dirname, '..');
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain' };
 const SPOT = { latitude: 51.5, longitude: -0.12, accuracy: 4 };
 const north = (m, accuracy = 5) => ({ ...SPOT, latitude: SPOT.latitude + m / 111195, accuracy });
 
@@ -67,9 +67,19 @@ const until = async (what, fn, ms = 9000) => {
     const { ctx, page, state, text, shot, seen } = await phone('Pixel 7');
     await until('says it is ready for offline', () => seen('offline-ready'));
     await until('start screen names the famous street', async () =>
-      (await text('place')).startsWith('Just for show: ') && state.tiles > 0);
+      (await text('place')).startsWith('Just for show: '));
+    const pictureLoads = () => page.evaluate(async () => {
+      const img = new Image();
+      img.src = getComputedStyle(document.querySelector('#picture')).backgroundImage.slice(5, -2);
+      await img.decode();
+      return img.naturalWidth > 0;
+    });
+    await until('its picture loads', pictureLoads);
+    assert.ok(await page.evaluate(() => document.querySelector('#place').getBoundingClientRect().top
+      >= document.querySelector('[data-screen=start] .sheet').getBoundingClientRect().bottom), 'label is below the box');
+    assert.equal(state.tiles, 0);
     await page.waitForTimeout(500);
-    await page.click('#backdrop .leaflet-control-attribution a', { trial: true });
+    await page.click('#picture a >> nth=0', { trial: true });
     await shot('1-start');
     await page.click('#remember');
     await until('saves and shows accuracy', async () => (await text('saved-accuracy')) === '4 m');
@@ -145,7 +155,13 @@ const until = async (what, fn, ms = 9000) => {
     await page.click('#back-yes');
     await until('back to start', () => seen('remember'));
     await page.reload();
+    await ctx.setOffline(true);
+    state.down = true;
+    await page.reload();
     await until('stays forgotten after reload', () => seen('remember'));
+    await until('famous street shows offline', pictureLoads);
+    await ctx.setOffline(false);
+    state.down = false;
 
     await ctx.setGeolocation({ ...SPOT, accuracy: 65 });
     await page.click('#remember');
