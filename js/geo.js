@@ -50,10 +50,25 @@ export function proximity(distance, range, wasNear = false) {
   return range > MAX_NEAR_M ? 'vague' : 'near';
 }
 
-export function formatMetres(m) {
-  const rounded = m < 100 ? Math.round(m) : Math.round(m / 5) * 5;
-  return `${rounded.toLocaleString('en-GB')} m`;
+const FEET = 3.28084;
+const MILE = 1609.344;
+let units = 'metres';
+/** 'metres', or 'feet' for feet and miles. */
+export function setUnits(next) { units = next; }
+export const getUnits = () => units;
+
+const tidy = (n, step) => (Math.round(n / step) * step).toLocaleString('en-GB', { maximumFractionDigits: 1 });
+export function formatDistance(m) {
+  if (units === 'metres') return `${tidy(m, m < 100 ? 1 : 5)} m`;
+  const feet = m * FEET;
+  if (feet < 1000) return `${tidy(feet, feet < 100 ? 5 : 10)} ft`;
+  const miles = tidy(m / MILE, m < 10 * MILE ? 0.1 : 1);
+  return `${miles} ${miles === '1' ? 'mile' : 'miles'}`;
 }
+/** The same, in full words for reading aloud. */
+export const sayDistance = (m) => formatDistance(m).replace(/^1 m$/, '1 metre').replace(/ m$/, ' metres').replace(/ ft$/, ' feet');
+/** For round figures in sentences: "4 km" or "2.5 miles". */
+export const roughDistance = (m) => (units === 'metres' ? `${tidy(m / 1000, 0.5)} km` : `${tidy(m / MILE, 0.5)} miles`);
 
 const COMPASS_WORDS = [
   'north', 'north-east', 'east', 'south-east',

@@ -194,3 +194,8 @@ export function saveName(name) {
     else localStorage.removeItem(NAME_KEY);
   } catch { /* they can type it again */ }
 }
+
+// Choices in js/settings.js: { name: true or false }.
+const SETTINGS_KEY = 'ping.settings.v1';
+export const loadSettings = () => loadAny(SETTINGS_KEY) ?? {};
+export const saveSettings = (settings) => saveAny(SETTINGS_KEY, settings);

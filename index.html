@@ -36,7 +36,10 @@
     <button id="add-note" class="round" hidden aria-label="Add a note">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4ZM13 7l4 4" stroke-linejoin="round"/></svg>
     </button>
-    <button id="open-help" class="round" aria-label="Help">?</button>
+    <button id="open-help" class="round" aria-label="Help and settings">?</button>
+    <button id="speak" class="round" hidden aria-pressed="false" aria-label="Speak directions">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5H4ZM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" stroke-linejoin="round"/></svg>
+    </button>
     <button id="live-pill" class="round" hidden aria-label="You're sharing live. Tap to change."><i aria-hidden="true"></i>Live</button>
     <button id="send-from-map" class="round" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3L3 10.5l7 3 3 7L21 3ZM10 13.5L21 3" stroke-linejoin="round"/></svg>
@@ -106,7 +109,7 @@
         <div id="share-code-box" class="code">
           <p>Or read out this code</p>
           <strong id="share-code"></strong>
-          <p class="quiet">They open Ping and tap <b>Enter a code</b>. Works within 4 km. Doesn't include your message.</p>
+          <p class="quiet">They open Ping and tap <b>Enter a code</b>. Works within <span data-metres="4000">4 km</span>. Doesn't include your message.</p>
         </div>
         <button id="share-live" class="wide" hidden>Share live instead</button>
         <button id="share-done" class="wide">Done</button>
@@ -155,11 +158,12 @@
       <div id="pick-pin" aria-hidden="true"><div class="pin-spot"><span>Meet here</span></div></div>
       <div id="pick-card">
         <h1 tabindex="-1">Where shall we meet?</h1>
-        <p class="quiet">Move the map until the pin is on the place.</p>
+        <p id="pick-where" class="quiet" role="status"></p>
         <input id="pick-note" type="text" maxlength="60" autocomplete="off" enterkeyhint="done" aria-label="Add a note about the place" placeholder="Note, e.g. by the main entrance">
         <div class="row pair">
           <button id="pick-me">Where I am</button>
           <button id="pick-middle">Halfway</button>
+          <select id="pick-friend" aria-label="Meet where a friend is"></select>
         </div>
       </div>
       <div id="pick-actions">
@@ -224,7 +228,9 @@
     </section>
   </main>
 
-  <button id="banner" role="status"></button>
+  <div id="banner" role="status"></div>
+  <!-- Directions for screen readers, when Ping isn't speaking them itself. -->
+  <p id="spoken" role="status" class="for-screen-readers"></p>
 
   <dialog id="note-editor" aria-labelledby="note-title">
     <h2 id="note-title"><label for="note">Note</label></h2>
@@ -265,7 +271,18 @@
   </dialog>
 
   <dialog id="help" aria-labelledby="help-title">
-    <h2 id="help-title">Help</h2>
+    <h2 id="help-title">Help and settings</h2>
+    <details id="help-easier">
+      <summary>Make Ping easier to use</summary>
+      <label class="switch"><span>Speak directions</span><input type="checkbox" role="switch" data-setting="speak"></label>
+      <p class="quiet">Reads out turns and distances as you walk. You can also tap the speaker on the map screen.</p>
+      <label class="switch"><span>Tell me when I'm facing the right way</span><input type="checkbox" role="switch" data-setting="facing"></label>
+      <p class="quiet">Turn slowly until your phone <span data-phone="android">buzzes</span><span data-phone="both"> or </span><span data-phone="iphone">beeps (turn up the volume, and turn off silent mode)</span>, then walk. Hold it flat, with the top pointing away from you.</p>
+      <label class="switch"><span>Bigger text</span><input type="checkbox" role="switch" data-setting="bigger"></label>
+      <label class="switch"><span>Stronger contrast</span><input type="checkbox" role="switch" data-setting="contrast"></label>
+      <label class="switch"><span>Feet and miles</span><input type="checkbox" role="switch" data-setting="feet"></label>
+      <p><b>Please take care.</b> GPS can be several metres out, and Ping points in a straight line. It doesn't know about roads, steps, walls or water, so don't rely on it alone to walk safely.</p>
+    </details>
     <details id="help-location">
       <summary>Location is blocked</summary>
       <div data-phone="iphone">
@@ -302,7 +319,7 @@
     <details id="help-sharing">
       <summary>Sending your location</summary>
       <p>Tap <b>Send my location</b>, then send the link in any messaging app. Your friend taps it and gets an arrow to you. On the map screen, the button is called <b>Send</b>.</p>
-      <p><b>No internet?</b> Read out the 6-number code. It works if you're both within about 4 km and your friend has opened Ping before.</p>
+      <p><b>No internet?</b> Read out the 6-number code. It works if you're both within about <span data-metres="4000">4 km</span> and your friend has opened Ping before.</p>
       <p>It shows where you were when you sent it. If you move, send it again.</p>
       <p>Anyone with the link can see that place, and you can't take it back. The note on your own saved spot is never sent. A link you're sent can stay in your browser's history.</p>
     </details>
@@ -318,7 +335,7 @@
     <details id="help-offline">
       <summary>Using Ping without signal</summary>
       <p>Open Ping once while you have internet. After that, the arrow and distance work without signal.</p>
-      <p>When you save a spot, Ping also keeps the map for about 1 km around it. Further away, the map shows only the parts you've already looked at.</p>
+      <p>When you save a spot, Ping also keeps the map for about <span data-metres="1000">1 km</span> around it. Further away, the map shows only the parts you've already looked at.</p>
     </details>
     <details id="help-home">
       <summary>Put Ping on your Home Screen</summary>

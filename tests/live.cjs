@@ -234,6 +234,18 @@ const site = http.createServer((q, r) => {
     await wait(700);
     await anna.page.click('#pick-middle');
     await wait(700);
+    // Without dragging: a friend's place, a tap, or the arrow keys.
+    await anna.page.selectOption('#pick-friend', { label: 'Where Ben is' });
+    await until('pin goes to Ben, and says where', async () => (await text(anna.page, 'pick-where')) === 'The pin is 300 m north of you.');
+    await anna.page.click('#pick-map', { position: { x: 100, y: 500 } });
+    await until('tapping moves it', async () => !(await text(anna.page, 'pick-where')).includes('300 m north '));
+    await anna.page.click('#pick-me');
+    await until('back to me', async () => (await text(anna.page, 'pick-where')) === 'The pin is where you are.');
+    await anna.page.focus('#pick-map canvas');
+    await anna.page.keyboard.press('ArrowUp');
+    await until('arrow keys move it', async () => (await text(anna.page, 'pick-where')).includes(' north of you'));
+    await anna.page.click('#pick-middle');
+    await wait(700);
     await anna.page.fill('#pick-note', 'By the <b>gate</b>');
     await anna.page.press('#pick-note', 'Enter');
     await shot(anna.page, '53-pick');

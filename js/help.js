@@ -8,7 +8,7 @@ const dialog = document.getElementById('help');
 
 if (isIphone || isAndroid) {
   const other = isIphone ? 'android' : 'iphone';
-  for (const el of dialog.querySelectorAll(`[data-phone="${other}"]`)) el.hidden = true;
+  for (const el of dialog.querySelectorAll(`[data-phone="${other}"], [data-phone="both"]`)) el.hidden = true;
 }
 document.getElementById('close-help').onclick = () => dialog.close();
 
@@ -18,4 +18,5 @@ export function openHelp(topic) {
     d.open = Boolean(topic) && d.id === `help-${topic}`;
   }
   if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
 }

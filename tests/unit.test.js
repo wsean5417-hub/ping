@@ -37,7 +37,14 @@ test('wording', () => {
   assert.equal(geo.turnWords(350), 'Straight ahead');
   assert.equal(geo.turnWords(200), "It's behind you");
   assert.equal(geo.directionWord(350), 'north');
-  assert.equal(geo.formatMetres(1238), '1,240 m');
+  assert.equal(geo.formatDistance(1238), '1,240 m');
+  assert.equal(geo.sayDistance(42.4), '42 metres');
+  assert.equal(geo.roughDistance(4000), '4 km');
+  geo.setUnits('feet');
+  assert.deepEqual([5, 42.4, 200, 400, 1609, 30000].map(geo.formatDistance), ['15 ft', '140 ft', '660 ft', '0.2 miles', '1 mile', '19 miles']);
+  assert.equal(geo.sayDistance(200), '660 feet');
+  assert.equal(geo.roughDistance(4000), '2.5 miles');
+  geo.setUnits('metres');
 });
 
 test('spots saved before notes existed still work', async () => {
@@ -151,6 +158,33 @@ test('the middle of a group', async () => {
   const { middleOf } = await import('../js/geo.js');
   assert.deepEqual(middleOf([{ lat: 10, lng: 20 }, { lat: 20, lng: 40 }]), { lat: 15, lng: 30 });
   assert.equal(Math.abs(middleOf([{ lat: 0, lng: 179 }, { lat: 0, lng: -179 }]).lng), 180);
+});
+
+test('spoken directions are calm, and repeat only when useful', async () => {
+  const { createSpokenGuide, createFacingSignal } = await import('../js/guide.js');
+  const said = [];
+  let busy = false;
+  const guide = createSpokenGuide((t) => !busy && said.push(t) > 0);
+  const at = (now, words, metres) => guide.update({ words, metres, distance: `${metres} metres` }, now);
+  at(0, 'Turn right', 200);
+  at(1000, 'Straight ahead', 200); // too soon
+  at(2000, 'Turn right', 199);
+  at(5000, 'Straight ahead', 198); // not settled
+  at(6300, 'Straight ahead', 197);
+  at(20000, 'Straight ahead', 150); // progress, but too soon
+  at(32000, 'Straight ahead', 140);
+  at(60000, 'Straight ahead', 135); // hardly moved
+  busy = true;
+  at(70000, 'Turn left', 130);
+  at(72000, 'Turn left', 130);
+  busy = false;
+  at(72500, 'Turn left', 130);
+  assert.deepEqual(said, ['Turn right. 200 metres.', 'Straight ahead. 197 metres.', '140 metres. Straight ahead.', 'Turn left. 130 metres.']);
+
+  let signals = 0;
+  const facing = createFacingSignal(() => { signals++; });
+  [[90, 0], [10, 100], [20, 200], [5, 300], [40, 400], [3, 500], [3, 1700], [null, 1800], [0, 4000]].forEach(([r, t]) => facing.update(r, t));
+  assert.equal(signals, 3);
 });
 
 test('text keeps emoji but loses invisible tricks', async () => {

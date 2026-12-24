@@ -104,6 +104,69 @@ const until = async (what, fn, ms = 9000) => {
 
   const scenarios = [];
 
+  // ---------- Easier to see, hear and use ----------
+  const listen = `
+    window.said = []; window.buzzes = []; window.beeps = 0;
+    Object.defineProperty(window, 'speechSynthesis', { value: { cancel() {}, speak(u) { window.said.push(u.text); setTimeout(() => u.onend?.(), 50); } } });
+    navigator.vibrate = (p) => { window.buzzes.push(p); return true; };
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (...a) { window.beeps++; return start.apply(this, a); };
+    if (!localStorage.getItem('ping.spot.v1')) localStorage.setItem('ping.spot.v1', JSON.stringify({ lat: 51.5, lng: -0.12, accuracy: 6, savedAt: Date.now() }));`;
+  scenarios.push(async () => {
+    const { ctx, page, text, shot } = await phone('Pixel 7', { init: listen });
+    await ctx.setGeolocation(north(200));
+    await until('listening: on the way', async () => (await text('distance')) === '200 m');
+    const said = () => page.evaluate(() => window.said);
+    await turnAndroid(page, 270); // facing east, so south is to the right
+    await until('screen readers are told the turn', async () => (await text('spoken')).startsWith('Turn right. 200 metres'));
+    assert.deepEqual(await said(), [], 'silent until asked');
+    await page.click('#speak');
+    assert.equal(await page.getAttribute('#speak', 'aria-pressed'), 'true');
+    await until('speaks the turn', async () => (await said()).join() === 'Speaking directions.,Turn right. 200 metres.');
+
+    await page.click('#open-help');
+    await page.click('#help-easier summary');
+    await page.click('text=facing the right way');
+    await page.click('text=Feet and miles');
+    await page.click('text=Bigger text');
+    await shot('60-settings');
+    await page.click('#close-help');
+    assert.equal(await text('distance'), '660 ft');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize), '24.7px');
+    const before = (await page.evaluate(() => window.buzzes)).length;
+    await turnAndroid(page, 180); // facing south
+    await until('buzzes when facing the right way', async () => (await page.evaluate(() => window.buzzes)).length === before + 1);
+    await until('says straight ahead, in feet', async () => (await said()).at(-1) === 'Straight ahead. 660 feet.');
+    await until('the map scale follows', async () => (await page.locator('.maplibregl-ctrl-scale').innerText()).includes('ft'));
+    await shot('61-bigger');
+    await ctx.setGeolocation(north(0));
+    await until('says nearly there', async () => (await said()).at(-1) === "You're nearly there, look around.");
+    await page.reload();
+    await until('remembers the choices', async () => (await page.getAttribute('#speak', 'aria-pressed')) === 'true'
+      && (await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)) === '24.7px');
+    await ctx.close();
+  });
+  scenarios.push(async () => {
+    const { ctx, page, text, shot } = await phone('iPhone SE (3rd gen)', { init: `${listen}
+      setInterval(() => { const e = new Event('deviceorientation'); e.webkitCompassHeading = window.h ?? 90; e.webkitCompassAccuracy = 10; dispatchEvent(e); }, 50);` });
+    await page.emulateMedia({ contrast: 'more' });
+    await ctx.setGeolocation(north(200));
+    await until('iPhone: turn right', async () => (await text('turn')) === 'Turn right');
+    await until('contrast follows the phone', () => page.evaluate(() => document.documentElement.classList.contains('contrast')));
+    await shot('62-contrast');
+    await page.click('#open-help');
+    await page.click('#help-easier summary');
+    assert.ok((await page.locator('#help-easier').innerText()).includes('until your phone beeps (turn'));
+    await page.click('text=facing the right way');
+    await page.click('#close-help');
+    const before = await page.evaluate(() => window.beeps);
+    await page.evaluate(() => { window.h = 180; });
+    await until('iPhone: beeps when facing the right way', async () => (await page.evaluate(() => window.beeps)) === before + 1);
+    await page.click('#go-home');
+    await shot('63-contrast-start');
+    await ctx.close();
+  });
+
   // ---------- Android, whole journey ----------
   scenarios.push(async () => {
     const { ctx, page, state, text, shot, seen } = await phone('Pixel 7');

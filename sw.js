@@ -3,7 +3,7 @@
 //
 // IMPORTANT: after changing ANY file, increase VERSION by one. Phones keep
 // using the old copy until this number changes.
-const VERSION = 20;
+const VERSION = 21;
 
 const APP_CACHE = `ping-app-${VERSION}`;
 const APP_FILES = [
@@ -15,6 +15,7 @@ const APP_FILES = [
   './js/arrowcheck.js',
   './js/compass.js',
   './js/geo.js',
+  './js/guide.js',
   './js/help.js',
   './js/live.js',
   './js/location.js',
@@ -23,10 +24,12 @@ const APP_FILES = [
   './js/meetup.js',
   './js/net.js',
   './js/places.js',
+  './js/settings.js',
   './js/share.js',
   './js/stops.js',
   './js/storage.js',
   './js/tiles.js',
+  './js/voice.js',
   './vendor/maplibre.css',
   './vendor/maplibre.js',
   './vendor/maplibre-worker.js',

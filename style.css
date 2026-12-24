@@ -11,7 +11,9 @@
   --warn: #ffe9df;
   --warn-ink: #7a2400;
   --shadow: 0 8px 30px #0e111633, 0 1px 3px #0e111626;
-  font: 500 19px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 500 118.75%/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* 19px unless the browser's text size is changed. --text is set in settings.js. */
+  font-size: calc(118.75% * var(--text, 1));
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -196,7 +198,8 @@ section > * { pointer-events: auto; }
   position: fixed;
   top: calc(var(--edge) + var(--card, 150px) + 10px);
   right: max(10px, env(safe-area-inset-right));
-  flex-direction: row-reverse;
+  flex-flow: row-reverse wrap; /* wraps only on small phones showing everything at once */
+  max-width: calc(100vw - 20px);
   gap: 8px;
   padding: 0;
 }
@@ -324,7 +327,7 @@ section > * { pointer-events: auto; }
 #spot-note { min-height: 44px; padding: 10px 12px; font-size: 1rem; border-radius: 14px; }
 /* Long notes show two lines; tapping opens the whole thing. */
 #spot-note span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-textarea, input:not([type="radio"]) {
+textarea, input:not([type="radio"], [type="checkbox"]) {
   width: 100%; font: inherit; color: inherit; background: var(--paper);
   border: 2px solid var(--soft); border-radius: 14px; padding: 12px; resize: none;
 }
@@ -356,13 +359,38 @@ button:disabled { opacity: .5; }
 #live-people li { margin: 0; overflow-wrap: anywhere; }
 #live-people button { width: 100%; background: var(--accent); color: var(--accent-ink); }
 
+/* ---------- Easier to see and hear ---------- */
+.for-screen-readers { position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#speak[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.switch { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 52px; font-weight: 650; cursor: pointer; }
+.switch input {
+  appearance: none; flex: none; width: 56px; height: 32px; margin: 0; border-radius: 16px; cursor: pointer;
+  background: var(--card-bg); border: 2px solid var(--soft); position: relative;
+}
+.switch input::after { content: ""; position: absolute; top: 4px; left: 4px; width: 20px; height: 20px; border-radius: 50%; background: var(--soft); transition: transform .15s; }
+.switch input:checked { background: var(--done); border-color: var(--done); }
+.switch input:checked::after { transform: translateX(24px); background: #fff; }
+
+.contrast { --soft: var(--ink); --quiet-bg: var(--card-bg); --done: #065c38; }
+.contrast :is(button, .button, .sheet, dialog, #card, #pick-card, .name, .round, .orb, #banner, select, textarea, input) { border: 2px solid var(--ink) !important; }
+.contrast .orb { box-shadow: 0 0 0 6px var(--card-bg); }
+.contrast #turn-on-arrow { border: 0 !important; }
+.contrast #dial { box-shadow: 0 0 0 2px var(--ink); }
+.contrast ::placeholder { opacity: 1; }
+.contrast #picture { background: var(--paper); background-image: none !important; }
+.contrast :is(#picture p, #place) { display: none; }
+@media (forced-colors: active) {
+  #dial, #arrow, .maplibregl-marker, .switch input { forced-color-adjust: none; }
+}
+
 /* Hidden with opacity, not display, so screen readers notice new words. */
 #banner {
   position: fixed; z-index: 6; left: 50%; transform: translateX(-50%); bottom: calc(max(4px, env(safe-area-inset-bottom)) + 160px);
   width: max-content; max-width: min(100vw - 40px, 420px); padding: 10px 22px; white-space: pre-line; overflow-wrap: anywhere;
   background: var(--done); color: #fff; border-radius: 24px; box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: opacity .3s;
 }
-#banner.showing { opacity: 1; pointer-events: auto; }
+#banner.showing { opacity: 1; }
+#banner { font-weight: 650; text-align: center; }
 
 /* Choosing a meeting point */
 #pick-map { position: fixed; inset: 0; z-index: 0; background: #e8eaed; font: inherit; pointer-events: auto; }
@@ -374,6 +402,9 @@ button:disabled { opacity: .5; }
   width: min(100vw - 20px, 460px); padding: 14px; background: var(--card-bg); border-radius: 24px; box-shadow: var(--shadow);
 }
 #pick-card h1 { font-size: 1.35rem; }
+select { font: inherit; font-weight: 650; color: inherit; background: var(--quiet-bg); border: 0; border-radius: 16px; min-height: 48px; padding: 0 6px; text-align: center; cursor: pointer; }
+#pick-card .pair { flex-wrap: wrap; }
+#pick-card .pair > * { flex: 1 1 28%; min-width: 0; font-size: max(16px, min(.95rem, 4.2vw)); padding: 6px 2px; }
 #pick-note { margin-top: 10px; padding: 9px 12px; }
 #pick-actions {
   position: fixed; z-index: 2; left: 50%; transform: translateX(-50%); bottom: calc(max(4px, env(safe-area-inset-bottom)) + 30px);
@@ -421,7 +452,7 @@ dialog {
 dialog[open] { display: grid; gap: 14px; }
 dialog::backdrop { background: #0e111699; }
 details { border-top: 1px solid var(--quiet-bg); padding-top: 12px; }
-summary { font-weight: 650; min-height: 40px; cursor: pointer; }
+summary { font-weight: 650; min-height: 44px; cursor: pointer; }
 details p, details ol { margin: 8px 0; }
 ol { padding-left: 1.4em; }
 li { margin: 6px 0; }

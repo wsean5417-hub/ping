@@ -1,7 +1,7 @@
 // Ties everything together: which screen is showing and what it says.
 import {
   bearingBetween, directionWord, distanceBetween, errorRange,
-  formatMetres, middleOf, proximity, timeAgo, turnWords, wrap180,
+  formatDistance, middleOf, proximity, roughDistance, sayDistance, timeAgo, turnWords, wrap180,
 } from './geo.js';
 import {
   cleanText, clearFriendSpot, clearSpot, forgetLastSpot, loadFriendSpot, loadLastSpot, loadSpot,
@@ -19,6 +19,9 @@ import { keepMapAround } from './tiles.js';
 import { keepPicture, nextPlace, pictureUrl } from './places.js';
 import { watchConnection } from './net.js';
 import { isIphone, openHelp } from './help.js';
+import { createFacingSignal, createSpokenGuide } from './guide.js';
+import { changeSetting, onSettings, settings } from './settings.js';
+import { buzz, canSpeak, prepareSound, signalFacing, speak, stopSpeaking } from './voice.js';
 import magnetic from '../vendor/magvar.js';
 
 const POOR_ACCURACY_M = 30;
@@ -27,6 +30,7 @@ const STALE_MS = 30000;
 const SHARE_FRESH_MS = 3 * 60000;
 const LIVE_NOW_MS = 50000;
 const BANNER_MS = 8000;
+const CHANGED = [200, 100, 200]; // how it buzzes when something has changed
 const OLD_SHARE_MS = 30 * 60000;
 
 const $ = (id) => document.getElementById(id);
@@ -51,6 +55,7 @@ function showScreen(name) {
   $('picture').hidden = !['start', 'saving', 'live-setup', 'live'].includes(name);
   $('backdrop').hidden = !['saved', 'share', 'received'].includes(name);
   $('go-home').hidden = name !== 'finding';
+  $('speak').hidden = name !== 'finding' || !canSpeak;
   showLiveState();
 }
 
@@ -118,6 +123,7 @@ function showMessage(title, text, topic = null) {
   helpTopic = topic;
   $('message-how').hidden = !topic;
   if (!$('message').open) $('message').showModal();
+  if (settings.speak) speak(`${title}. ${text}`, { important: true });
 }
 $('message-ok').onclick = () => $('message').close();
 $('message-how').onclick = () => { $('message').close(); openHelp(helpTopic); };
@@ -130,6 +136,7 @@ function showBanner(text) {
   bannerLines = bannerLines.slice(-3);
   setText('banner', bannerLines.join('\n'));
   $('banner').classList.add('showing');
+  if (settings.speak) speak(text, { important: true });
   hideBannerLater();
 }
 function hideBannerLater() {
@@ -146,12 +153,39 @@ function hideBanner() {
   setText('banner', '');
   $('banner').classList.remove('showing');
 }
-$('banner').onclick = hideBanner;
+// ---------- Easier to see, hear and use ----------
 
-/** Android only: iPhones don't let websites vibrate. */
-function buzz() {
-  try { navigator.vibrate?.([200, 100, 200]); } catch { /* it's only a nicety */ }
+for (const box of document.querySelectorAll('[data-setting]')) {
+  box.onchange = () => choose(box.dataset.setting, box.checked);
 }
+$('speak').onclick = () => choose('speak', !settings.speak);
+
+function choose(name, on) {
+  prepareSound(); // must happen directly in this tap
+  changeSetting(name, on);
+  if (name === 'speak') {
+    spokenGuide.reset();
+    if (on) speak('Speaking directions.', { important: true });
+    else stopSpeaking();
+  }
+  if (name === 'facing' && on) signalFacing();
+}
+
+const spokenGuide = createSpokenGuide((text) => {
+  if (settings.speak) return speak(text);
+  // Screen readers read this out by themselves.
+  setText('spoken', text);
+  return true;
+});
+const facingSignal = createFacingSignal(signalFacing);
+// Phones stay silent until there's been a tap, so get ready at the first one.
+addEventListener('pointerdown', () => { if (settings.facing) prepareSound(); });
+
+onSettings(() => {
+  for (const box of document.querySelectorAll('[data-setting]')) box.checked = settings[box.dataset.setting];
+  $('speak').setAttribute('aria-pressed', settings.speak);
+  for (const el of document.querySelectorAll('[data-metres]')) el.textContent = roughDistance(Number(el.dataset.metres));
+});
 
 // ---------- Saving a spot ----------
 
@@ -166,7 +200,7 @@ function readPosition(title, options = {}) {
   return takeBestReading({
     signal: cancelSaving.signal,
     onProgress: (r) =>
-      setText('saving-progress', `Stand still. Accurate to about ${formatMetres(r.accuracy)} so far.`),
+      setText('saving-progress', `Stand still. Accurate to about ${formatDistance(r.accuracy)} so far.`),
     ...options,
   });
 }
@@ -205,7 +239,7 @@ function showSaved(spot, stored) {
   justSaved = spot;
   const poor = spot.accuracy > POOR_ACCURACY_M;
   setText('saved-title', poor ? 'Spot saved, but not very exactly' : 'Spot saved');
-  setText('saved-accuracy', formatMetres(spot.accuracy));
+  setText('saved-accuracy', formatDistance(spot.accuracy));
   // Safari can clear a website's data after a week without a visit.
   const mayForget = isIphone && !navigator.standalone;
   let advice = mayForget
@@ -276,7 +310,7 @@ function checkSharing() {
   if (!sharing) return;
   const { accuracy, savedAt } = sharing;
   const old = Date.now() - savedAt > SHARE_FRESH_MS;
-  let about = `Accurate to about ${formatMetres(accuracy)}`;
+  let about = `Accurate to about ${formatDistance(accuracy)}`;
   if (old) about = `This is where you were ${timeAgo(savedAt)}.`;
   else if (accuracy > ROUGH_M) about = ROUGH_ADVICE;
   else if (accuracy > POOR_ACCURACY_M) about += '. For better, move into the open and start again';
@@ -344,7 +378,7 @@ const meetup = createMeetup({
   onMeet: explainMeet,
   onArrive(person) {
     showBanner(`${nameOf(person)} has arrived`);
-    buzz();
+    buzz(CHANGED);
   },
   onTarget: followTarget,
   onLeft(person) {
@@ -421,7 +455,7 @@ function followTarget() {
 
 /** Someone else chose, moved or removed the meeting point. */
 function explainMeet(name, hadOne) {
-  buzz();
+  buzz(CHANGED);
   const guided = Boolean(finding) && finding.spot.room === meetup.room;
   if (meetup.meet) {
     let next = 'Go to the main screen to get there.';
@@ -511,7 +545,7 @@ function listPeople(people, meet) {
     let text = `Guide me to ${nameOf(p)}`;
     if (meet) {
       const left = distanceBetween(p, meet);
-      text = `${nameOf(p)}: ${left < THERE_M ? 'there' : `${formatMetres(left)} to go`}${isLiveNow(p) ? '' : `, last seen ${timeAgo(p.savedAt)}`}`;
+      text = `${nameOf(p)}: ${left < THERE_M ? 'there' : `${formatDistance(left)} to go`}${isLiveNow(p) ? '' : `, last seen ${timeAgo(p.savedAt)}`}`;
     }
     const holder = meet ? row : row.firstChild;
     if (holder.textContent !== text) holder.textContent = text;
@@ -549,7 +583,7 @@ $('live-meet').onclick = () => {
   picker = createPicker($('pick-map'), meet ?? me, [
     ...people.map((p) => ({ label: nameOf(p), lat: p.lat, lng: p.lng })),
     { label: 'You', lat: me.lat, lng: me.lng, me: true },
-  ]);
+  ], describePick);
   if (!picker) {
     showLive();
     showMessage("Can't choose a place", "This phone can't show the map.");
@@ -557,8 +591,24 @@ $('live-meet').onclick = () => {
   }
   middle = everyone.length > 1 ? middleOf(everyone) : null;
   $('pick-middle').hidden = !middle;
+  setText('pick-where', 'Move the map, or tap a place.');
+  $('pick-friend').hidden = !people.length;
+  $('pick-friend').replaceChildren(new Option('A friend', '', true, true), ...people.map((p) => new Option(`Where ${nameOf(p)} is`, p.id)));
   $('pick-remove').hidden = !meet;
   $('pick-note').value = meetup.meetNote;
+};
+/** Says where the pin is, for people who can't see or judge the map. */
+function describePick() {
+  if (!picker || !meetup.here) return;
+  const place = picker.centre();
+  const away = distanceBetween(meetup.here, place);
+  setText('pick-where', away < 10 ? 'The pin is where you are.'
+    : `The pin is ${formatDistance(away)} ${directionWord(bearingBetween(meetup.here, place))} of you.`);
+}
+$('pick-friend').onchange = () => {
+  const person = meetup.people.find((p) => p.id === $('pick-friend').value);
+  if (person) picker.goTo(person);
+  $('pick-friend').value = ''; // so the same one can be chosen again
 };
 function closePicker() {
   picker?.close();
@@ -777,7 +827,7 @@ function openLink() {
     const { savedAt, accuracy } = link.spot;
     const old = Date.now() - savedAt > OLD_SHARE_MS ? ' They may have moved.' : '';
     showReceived(link.spot, 'A friend sent you their location',
-      `Sent ${timeAgo(savedAt)}, accurate to about ${formatMetres(accuracy)}.${old}`);
+      `Sent ${timeAgo(savedAt)}, accurate to about ${formatDistance(accuracy)}.${old}`);
     return true;
   }
   showStart({ explaining: true });
@@ -836,10 +886,10 @@ async function useCode() {
     const spot = readCode(code, here);
     const distance = distanceBetween(here, spot);
     const check = distance > CODE_RANGE_M
-      ? 'Codes only work within about 4 km, so this may be wrong. Ask for a link instead.'
-      : 'If that sounds wrong, check the code. Codes only work within about 4 km.';
+      ? `Codes only work within about ${roughDistance(CODE_RANGE_M)}, so this may be wrong. Ask for a link instead.`
+      : `If that sounds wrong, check the code. Codes only work within about ${roughDistance(CODE_RANGE_M)}.`;
     showReceived(spot, 'Is this the place?',
-      `About ${formatMetres(distance)} ${directionWord(bearingBetween(here, spot))} of you. ${check}`);
+      `About ${formatDistance(distance)} ${directionWord(bearingBetween(here, spot))} of you. ${check}`);
   } catch (error) {
     if (!error?.problem) throw error;
     showStart({ explaining: error.problem !== 'cancelled' });
@@ -965,6 +1015,9 @@ function endFinding() {
   $('add-note').hidden = true;
   $('note-editor').close();
   $('confirm-back').close();
+  if (settings.speak) stopSpeaking();
+  spokenGuide.reset();
+  setText('spoken', '');
   letScreenSleep();
 }
 
@@ -1006,7 +1059,7 @@ function draw() {
     finding.near = place !== 'far';
     bearing = bearingBetween(here, spot);
 
-    setText('distance', formatMetres(distance));
+    setText('distance', formatDistance(distance));
     $('distance').style.setProperty('--letters', $('distance').textContent.length);
     setText('gps-note', gpsNote(here, place, range));
   } else {
@@ -1018,14 +1071,37 @@ function draw() {
   $('dial').hidden = place === 'near';
   $('card').classList.toggle('is-near', place === 'near');
   drawDial(place, bearing, here);
+  guideWithoutLooking(place, bearing, here, stale);
+}
+
+/** The same directions, for ears and hands. */
+function guideWithoutLooking(place, bearing, here, stale) {
+  const { spot, problem, arrowCheck } = finding;
+  const canPoint = compassStatus === 'on' && heading !== null && bearing !== null && !stale && !arrowCheck.isWrong();
+  const relative = canPoint ? wrap180(bearing - heading - magneticOffset(here)) : null;
+  if (settings.facing) facingSignal.update(place === 'far' ? relative : null);
+
+  if (!here) {
+    if (problem) spokenGuide.update({ words: LOCATION_PROBLEMS[problem].replace(/\.$/, '') });
+  } else if (stale) spokenGuide.update({ words: 'Waiting for GPS' });
+  else if (place === 'near') spokenGuide.update({ words: "You're nearly there, look around" });
+  else if (place === 'vague') spokenGuide.update({ words: "You're close, but GPS can't be more exact here" });
+  else {
+    const metres = distanceBetween(here, spot);
+    let words = `Head ${directionWord(bearing)}`;
+    if (relative !== null) words = turnWords(relative);
+    else if (compassStatus === 'shaky') words = 'Compass unsure: move your phone in a figure of eight';
+    else if (compassStatus === 'on' && arrowCheck.isWrong()) words = `The compass may be wrong. ${words}`;
+    spokenGuide.update({ words, metres, distance: sayDistance(metres) });
+  }
 }
 
 function gpsNote(here, place, range) {
   const age = Date.now() - here.at;
   if (age > STALE_MS) return `Waiting for GPS. This is from ${age < 60000 ? 'under a minute ago' : timeAgo(here.at)}.`;
-  if (place === 'vague') return `${finding.kind === 'mine' ? 'Your spot is' : finding.spot.via === 'meet' ? "It's" : 'They are'} within about ${formatMetres(range)}. GPS can't be more exact here.`;
-  if (here.accuracy > WEAK_GPS_M) return `GPS is weak: could be ${formatMetres(here.accuracy)} out`;
-  return `GPS within ${formatMetres(here.accuracy)}`;
+  if (place === 'vague') return `${finding.kind === 'mine' ? 'Your spot is' : finding.spot.via === 'meet' ? "It's" : 'They are'} within about ${formatDistance(range)}. GPS can't be more exact here.`;
+  if (here.accuracy > WEAK_GPS_M) return `GPS is weak: could be ${formatDistance(here.accuracy)} out`;
+  return `GPS within ${formatDistance(here.accuracy)}`;
 }
 
 function drawDial(place, bearing, here) {
@@ -1163,6 +1239,8 @@ $('directions').onclick = (event) => {
 };
 
 // ---------- Map ----------
+
+onSettings(() => { map?.unitsChanged(); requestDraw(); showLiveState(); });
 
 $('recentre').onclick = () => map?.recentre();
 

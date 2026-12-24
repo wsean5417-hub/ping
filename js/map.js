@@ -4,6 +4,7 @@
 // mapstyle.js; fetching and keeping the map is in tiles.js.
 import { mapStyle } from './mapstyle.js';
 import { answerMap } from './tiles.js';
+import { getUnits } from './geo.js';
 
 const CLOSE_ZOOM = 16.3;
 const lib = window.maplibregl;
@@ -102,6 +103,8 @@ function circleAround({ lat, lng, accuracy }) {
  */
 export function createMap(container, onMoved = () => {}) {
   let map; // made on the first show()
+  let scale;
+  const scaleUnit = () => (getUnits() === 'feet' ? 'imperial' : 'metric');
   let ready = false;
   const spotPin = pin('pin-spot');
   const herePin = pin('pin-here');
@@ -122,7 +125,8 @@ export function createMap(container, onMoved = () => {}) {
   function start() {
     map = drawMap(container, spot, {});
     if (!map) return;
-    map.addControl(new lib.ScaleControl({ maxWidth: 70, unit: 'metric' }), 'bottom-left');
+    scale = new lib.ScaleControl({ maxWidth: 70, unit: scaleUnit() });
+    map.addControl(scale, 'bottom-left');
     // Only a finger or mouse has an originalEvent; our own moves don't.
     const byHand = (event) => { if (event.originalEvent) setMoved(true); };
     map.on('dragstart', byHand);
@@ -229,6 +233,7 @@ export function createMap(container, onMoved = () => {}) {
       covered = next;
       if (!userMoved) fit();
     },
+    unitsChanged() { scale?.setUnit(scaleUnit()); },
     /** Signal is back: fetch the parts we couldn't get before. */
     retryGaps() {
       if (!ready || !map.hasGaps) return;
@@ -240,9 +245,11 @@ export function createMap(container, onMoved = () => {}) {
 
 /**
  * A map to choose a place on: the place is whatever is in the middle.
- * people: [{ label, lat, lng, me }]. Returns null if this phone can't draw maps.
+ * Drag the map, tap a place, or use the arrow keys.
+ * people: [{ label, lat, lng, me }]. onMoved() when the place has changed.
+ * Returns null if this phone can't draw maps.
  */
-export function createPicker(container, centre, people) {
+export function createPicker(container, centre, people, onMoved) {
   const map = drawMap(container, centre, { zoom: 15.5 });
   if (!map) return null;
   for (const { label, me, ...place } of people) {
@@ -250,6 +257,9 @@ export function createPicker(container, centre, people) {
     dot.setLabel(label);
     dot.moveTo(map, place);
   }
+  map.on('click', ({ lngLat }) => map.easeTo({ center: lngLat, duration: 300 }));
+  map.on('moveend', onMoved);
+  map.getCanvas().setAttribute('aria-label', 'Map. Use the arrow keys to move the meeting point.');
   return {
     centre() {
       const { lat, lng } = map.getCenter().wrap();
