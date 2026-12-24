@@ -82,6 +82,58 @@ function createTileLayer(L) {
   });
 }
 
+const pinIcon = (L, className, label) => L.divIcon({
+  className: '', html: `<div class="${className}"><span>${label}</span></div>`, iconSize: [0, 0],
+});
+
+/** A still map that sits behind the simple screens. */
+export function createBackdrop(element) {
+  const L = window.L;
+  if (!L) return null;
+
+  const map = L.map(element, {
+    zoomControl: false, dragging: false, touchZoom: false, doubleClickZoom: false,
+    scrollWheelZoom: false, boxZoom: false, keyboard: false,
+  }).setView([0, 0], 16);
+  map.attributionControl.setPrefix(false);
+  const tiles = createTileLayer(L);
+  const marker = L.marker([0, 0], {
+    icon: pinIcon(L, 'pin-spot', 'Your spot'), interactive: false, keyboard: false,
+  });
+
+  /** covered: pixels hidden at the bottom, so the place sits above them. */
+  function look(place, zoom, covered = 0) {
+    map.invalidateSize({ animate: false });
+    const centre = map.project([place.lat, place.lng], zoom).add([0, covered / 2]);
+    map.setView(map.unproject(centre, zoom), zoom, { animate: false });
+    if (!map.hasLayer(tiles)) tiles.addTo(map);
+  }
+
+  return {
+    /** Shows one of the places at random and returns it, or null if it can't. */
+    async showAny(places) {
+      const zoom = 16;
+      const shuffled = [...places].sort(() => Math.random() - 0.5);
+      let choice = shuffled[0];
+      if (!navigator.onLine) {
+        // Without internet, only a place seen before will have pictures.
+        choice = null;
+        for (const place of shuffled) {
+          const { x, y } = map.project([place.lat, place.lng], zoom).divideBy(TILE_SIZE).floor();
+          if (await isSaved(tileUrl(zoom, x, y))) { choice = place; break; }
+        }
+      }
+      marker.remove();
+      if (choice) look(choice, zoom);
+      return choice;
+    },
+    showSpot(spot, covered) {
+      marker.setLatLng([spot.lat, spot.lng]).addTo(map);
+      look(spot, 17, covered);
+    },
+  };
+}
+
 /**
  * onMoved(true) when the person drags or zooms the map themselves,
  * onMoved(false) when it goes back to following them.
@@ -97,13 +149,11 @@ export function createMap(element, onMoved = () => {}) {
   const tiles = createTileLayer(L);
   L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
 
-  const pin = (className, html) =>
-    L.divIcon({ className: '', html: `<div class="${className}">${html}</div>`, iconSize: [0, 0] });
   const spotPin = L.marker([0, 0], {
-    icon: pin('pin-spot', '<span>Your spot</span>'), interactive: false, keyboard: false,
+    icon: pinIcon(L, 'pin-spot', 'Your spot'), interactive: false, keyboard: false,
   });
   const herePin = L.marker([0, 0], {
-    icon: pin('pin-here', '<span>You</span>'), interactive: false, keyboard: false, zIndexOffset: 500,
+    icon: pinIcon(L, 'pin-here', 'You'), interactive: false, keyboard: false, zIndexOffset: 500,
   });
   const hereCircle = L.circle([0, 0], { radius: 1, interactive: false, className: 'here-circle' });
 

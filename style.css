@@ -38,7 +38,7 @@ body {
   background: var(--paper);
   color: var(--ink);
   padding: env(safe-area-inset-top) max(20px, env(safe-area-inset-right))
-    max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+    max(4px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
 }
 h1, h2, h3, p { margin: 0; text-wrap: balance; }
 h1 { font-size: 1.8rem; line-height: 1.15; font-weight: 700; letter-spacing: -.02em; }
@@ -67,7 +67,8 @@ button:active { transform: scale(.97); }
 
 /* ---------- Top bar ---------- */
 header { display: flex; align-items: center; gap: 10px; padding: 12px 0; position: relative; z-index: 5; }
-.name { font-size: 1.3rem; font-weight: 750; letter-spacing: -.02em; margin-right: auto; }
+.name { font-size: 1.3rem; font-weight: 750; letter-spacing: -.02em; line-height: 48px; margin-right: auto;
+  padding: 0 18px; border-radius: 24px; background: var(--card-bg); box-shadow: var(--shadow); }
 .round {
   width: 48px;
   padding: 0;
@@ -83,41 +84,77 @@ header { display: flex; align-items: center; gap: 10px; padding: 12px 0; positio
 
 /* ---------- Simple screens ---------- */
 main { flex: 1; display: flex; }
-section { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 20px; min-width: 0; }
-[data-screen="start"] { gap: 56px; padding-bottom: 24px; }
+section { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; text-align: center; gap: 14px; min-width: 0; position: relative; z-index: 1; }
+
+/* A still map behind everything. The faint grid shows if there are no pictures. */
+#backdrop {
+  position: fixed; inset: 0; z-index: 0; font: inherit; pointer-events: none;
+  background: #eceef1 repeating-linear-gradient(0deg, #fff 0 8px, #0000 8px 96px);
+  background-image: repeating-linear-gradient(0deg, #fff 0 8px, #0000 8px 96px), repeating-linear-gradient(90deg, #fff 0 8px, #0000 8px 96px);
+}
+/* Let taps reach the map credit link behind the empty parts of a screen. */
+section { pointer-events: none; }
+section > * { pointer-events: auto; }
+.middle { pointer-events: none; }
+.middle > * { pointer-events: auto; }
+#backdrop .leaflet-control-attribution { pointer-events: auto; }
+.sheet {
+  width: 100%;
+  margin-bottom: 26px; /* leaves room for the map credit */
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  background: var(--card-bg);
+  border-radius: 28px;
+  box-shadow: var(--shadow);
+}
+.middle { flex: 1; display: grid; place-items: center; padding: 34px 0; }
+.tag {
+  font-size: .75rem; line-height: 28px; padding: 0 14px; border-radius: 14px;
+  background: var(--card-bg); color: var(--soft); box-shadow: var(--shadow);
+}
 #remember {
-  width: min(70vw, 42vh, 300px);
-  min-width: 220px;
+  position: relative;
+  width: min(62vw, 36vh, 280px);
+  min-width: 200px;
   aspect-ratio: 1;
   border-radius: 50%;
-  padding: 24px;
+  padding: 20px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  font-size: 1.6rem;
+  font-size: 1.55rem;
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -.01em;
   background: var(--accent);
   color: var(--accent-ink);
-  box-shadow: 0 0 0 16px #ffcb1f38, 0 0 0 34px #ffcb1f1c;
+  box-shadow: 0 0 0 8px #fff, 0 14px 40px 8px #0e111659;
 }
-#remember svg { width: 52px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+#remember svg { width: 50px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+/* A slow "ping" spreading out from the button. */
+#remember::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 50%;
+  border: 6px solid var(--accent); animation: ping 3s ease-out infinite;
+}
+@keyframes ping { from { transform: scale(1.05); opacity: .9; } to { transform: scale(1.55); opacity: 0; } }
 .quiet { color: var(--soft); font-size: .95rem; }
 .accuracy { color: var(--soft); }
-.accuracy strong { display: block; color: var(--ink); font-size: 4rem; font-weight: 750; line-height: 1.1; letter-spacing: -.03em; }
-#saved-advice { margin-bottom: 12px; }
+.accuracy strong { display: block; color: var(--ink); font-size: 3.2rem; font-weight: 750; line-height: 1.1; letter-spacing: -.03em; }
 
 .spinner {
-  width: 72px; height: 72px; border-radius: 50%;
-  border: 7px solid var(--quiet-bg); border-top-color: var(--accent);
+  width: 56px; height: 56px; border-radius: 50%;
+  border: 6px solid var(--quiet-bg); border-top-color: var(--accent);
   animation: spin 1s linear infinite;
 }
 @keyframes spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) {
   .spinner { animation-duration: 4s; }
+  #remember::before { animation: none; opacity: 0; }
   button { transition: none; }
 }
 

@@ -18,6 +18,9 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- Map behind the first three screens. Just for looks until a spot is saved. -->
+  <div id="backdrop"></div>
+
   <header>
     <span class="name">Ping</span>
     <button id="no-signal" class="round" hidden aria-label="No internet. Tap to learn more.">
@@ -29,29 +32,38 @@
   <main>
     <!-- 1. Nothing saved yet -->
     <section data-screen="start" hidden>
-      <h1>Save where you are. Find your way back.</h1>
-      <button id="remember">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-6.4 7-12a7 7 0 1 0-14 0c0 5.6 7 12 7 12Z"/><circle cx="12" cy="10" r="2.5"/></svg>
-        Remember this spot
-      </button>
-      <p id="offline-ready" class="quiet" hidden>✓ Ready to work without signal</p>
+      <div class="middle">
+        <button id="remember">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-6.4 7-12a7 7 0 1 0-14 0c0 5.6 7 12 7 12Z"/><circle cx="12" cy="10" r="2.5"/></svg>
+          Remember this spot
+        </button>
+      </div>
+      <p id="place" class="tag" hidden></p>
+      <div class="sheet">
+        <h1>Save where you are. Find your way back.</h1>
+        <p id="offline-ready" class="quiet" hidden>✓ Ready to work without signal</p>
+      </div>
     </section>
 
     <!-- 2. Listening to GPS -->
     <section data-screen="saving" hidden>
-      <div class="spinner" aria-hidden="true"></div>
-      <h1>Finding this spot…</h1>
-      <p id="saving-progress" role="status">Stand still for a few seconds.</p>
-      <button id="cancel-saving" class="big">Cancel</button>
+      <div class="sheet">
+        <div class="spinner" aria-hidden="true"></div>
+        <h1>Finding this spot…</h1>
+        <p id="saving-progress" role="status">Stand still for a few seconds.</p>
+        <button id="cancel-saving" class="big">Cancel</button>
+      </div>
     </section>
 
     <!-- 3. Saved -->
     <section data-screen="saved" hidden>
-      <h1 id="saved-title">Spot saved</h1>
-      <p class="accuracy">Accurate to about <strong id="saved-accuracy"></strong></p>
-      <p id="saved-advice"></p>
-      <button id="save-again" class="big" hidden>Try again</button>
-      <button id="guide-me" class="big primary">Guide me back</button>
+      <div id="saved-sheet" class="sheet">
+        <h1 id="saved-title">Spot saved</h1>
+        <p class="accuracy">Accurate to about <strong id="saved-accuracy"></strong></p>
+        <p id="saved-advice"></p>
+        <button id="save-again" class="big" hidden>Try again</button>
+        <button id="guide-me" class="big primary">Guide me back</button>
+      </div>
     </section>
 
     <!-- 4. Finding the way back: directions at the top, map everywhere else -->

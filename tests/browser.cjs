@@ -66,9 +66,18 @@ const until = async (what, fn, ms = 9000) => {
   scenarios.push(async () => {
     const { ctx, page, state, text, shot, seen } = await phone('Pixel 7');
     await until('says it is ready for offline', () => seen('offline-ready'));
+    await until('start screen names the famous street', async () =>
+      (await text('place')).startsWith('Just for show: ') && state.tiles > 0);
+    await page.waitForTimeout(500);
+    await page.click('#backdrop .leaflet-control-attribution a', { trial: true });
     await shot('1-start');
     await page.click('#remember');
     await until('saves and shows accuracy', async () => (await text('saved-accuracy')) === '4 m');
+    assert.ok(await page.evaluate(() => {
+      const pin = document.querySelector('#backdrop .pin-spot').getBoundingClientRect();
+      return pin.top > 70 && pin.bottom < document.querySelector('#saved-sheet').getBoundingClientRect().top;
+    }), 'saved spot is visible above the card');
+    await page.waitForTimeout(500);
     await shot('2-saved');
     await ctx.setGeolocation(north(200));
     await page.click('#guide-me');
@@ -79,7 +88,8 @@ const until = async (what, fn, ms = 9000) => {
     await until('facing south, spot is ahead', async () => (await text('turn')) === 'Straight ahead');
     await turnAndroid(page, 90);
     await until('facing west, turn left', async () => (await text('turn')) === 'Turn left');
-    await until('map pictures loaded', async () => state.tiles > 0);
+    await until('map pictures loaded', () => page.evaluate(() =>
+      [...document.querySelectorAll('#map .leaflet-tile img')].some((i) => i.naturalWidth > 0)));
     assert.equal(await seen('no-signal'), false);
     await page.waitForTimeout(800);
     await shot('3-finding');
@@ -111,7 +121,7 @@ const until = async (what, fn, ms = 9000) => {
     assert.ok(await page.evaluate(() => {
       const box = (q) => document.querySelector(q).getBoundingClientRect();
       return ['.pin-here', '.pin-spot'].every((c) =>
-        box(c).top > box('#card').bottom && box(c).bottom < box('#actions').top);
+        box(`#map ${c}`).top > box('#card').bottom && box(`#map ${c}`).bottom < box('#actions').top);
     }), 'both pins are clear of the card and button');
     await page.click('#no-signal');
     await shot('6-no-signal-message');
@@ -139,6 +149,8 @@ const until = async (what, fn, ms = 9000) => {
 
     await ctx.setGeolocation({ ...SPOT, accuracy: 65 });
     await page.click('#remember');
+    await until('shows progress while saving', async () => (await text('saving-progress')).includes('65 m so far'));
+    await shot('1.5-saving');
     await until('poor reading offers Try again', () => seen('save-again'), 12000);
     await shot('9-poor');
     await ctx.close();
@@ -153,6 +165,10 @@ const until = async (what, fn, ms = 9000) => {
     assert.ok(await page.locator('#help-location [data-phone=android]').isVisible());
     assert.equal(await page.locator('#help-location [data-phone=iphone]').isVisible(), false);
     await shot('10-help');
+    await page.click('#close-help');
+    await ctx.setOffline(true);
+    await page.reload();
+    await until('start screen works offline', () => seen('remember'));
     await ctx.close();
   });
 
@@ -210,9 +226,15 @@ const until = async (what, fn, ms = 9000) => {
     await ctx.close();
   });
   scenarios.push(async () => {
-    const { ctx, page, text } = await phone('Pixel 7', { init: iphone('granted').replace(/DeviceOrientationEvent[^]*?};/, '') });
+    const { ctx, page, text, shot, seen } = await phone('iPhone SE (3rd gen)', { dark: true, init: iphone('granted').replace(/DeviceOrientationEvent[^]*?};/, '') });
     await ctx.setGeolocation(north(-300));
     await until('no compass: falls back to direction words', async () => (await text('turn')).includes('No compass found'));
+    await page.click('#back');
+    await page.click('#back-yes');
+    await until('start fits a small phone without scrolling', async () => (await seen('place')) &&
+      page.evaluate(() => document.documentElement.scrollHeight <= innerHeight));
+    await page.waitForTimeout(600);
+    await shot('15-small-start');
     await ctx.close();
   });
 

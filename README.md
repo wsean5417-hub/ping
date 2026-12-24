@@ -26,6 +26,7 @@ A new file must also be added to the list in `sw.js`.
 | `js/geo.js` | Distance, direction and wording |
 | `js/storage.js` | Remembering the spot |
 | `js/map.js` | Backup map |
+| `js/places.js` | Famous streets shown behind the start screen |
 | `js/net.js` | Checking whether the internet really works |
 | `js/help.js` | Help window |
 | `sw.js` | Opening without signal, and keeping viewed map pictures |

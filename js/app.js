@@ -6,7 +6,8 @@ import {
 import { clearSpot, loadSpot, onSpotChangedElsewhere, saveSpot } from './storage.js';
 import { takeBestReading, watchLocation } from './location.js';
 import { createCompass } from './compass.js';
-import { createMap } from './map.js';
+import { createBackdrop, createMap } from './map.js';
+import { PLACES } from './places.js';
 import { watchConnection } from './net.js';
 import { openHelp } from './help.js';
 import magnetic from '../vendor/magvar.js';
@@ -27,6 +28,26 @@ function showScreen(name) {
   }
   document.body.dataset.showing = name;
   scrollTo(0, 0);
+  $('backdrop').hidden = name === 'finding'; // that screen has its own map
+}
+
+// ---------- The map behind the simple screens ----------
+
+let backdrop; // made the first time it's needed
+
+function getBackdrop() {
+  if (backdrop === undefined) backdrop = createBackdrop($('backdrop'));
+  return backdrop;
+}
+
+async function showStart() {
+  showScreen('start');
+  $('place').hidden = true;
+  const place = await getBackdrop()?.showAny(PLACES);
+  if (!place) return;
+  // Say where it is, so nobody thinks Ping has got their location wrong.
+  setText('place', `Just for show: ${place.name}`);
+  $('place').hidden = false;
 }
 
 // ---------- Messages ----------
@@ -71,7 +92,7 @@ async function rememberThisSpot() {
     // A failed "Try again" must not lose the spot saved before it.
     const earlier = loadSpot();
     if (earlier) showSaved(earlier, true);
-    else showScreen('start');
+    else showStart();
     if (error.problem !== 'cancelled') {
       showMessage('Spot not saved', LOCATION_PROBLEMS[error.problem],
         error.problem === 'denied' ? 'location' : null);
@@ -96,6 +117,7 @@ function showSaved(spot, stored) {
   setText('saved-advice', advice);
   $('save-again').hidden = !poor;
   showScreen('saved');
+  getBackdrop()?.showSpot(spot, $('saved-sheet').offsetHeight + 40);
 }
 
 $('remember').onclick = rememberThisSpot;
@@ -164,7 +186,7 @@ function stopFinding() {
   finding?.stop();
   finding = null;
   $('confirm-back').close();
-  showScreen('start');
+  showStart();
 }
 
 let drawQueued = false;
@@ -325,4 +347,4 @@ onSpotChangedElsewhere((spot) => {
 
 const saved = loadSpot();
 if (saved) startFinding(saved);
-else showScreen('start');
+else showStart();
