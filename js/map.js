@@ -150,21 +150,30 @@ export function createMap(element, onMoved = () => {}) {
   let here = null;
   let userMoved = false;
   let fitting = false;
-  let covered = 0; // height of the card over the top of the map
+  let covered = { top: 0, left: 0 }; // how much of each edge the card hides
 
   const setMoved = (moved) => {
     if (moved !== userMoved) onMoved((userMoved = moved));
   };
 
   // The part of the map not hidden under the buttons or the card.
-  const clearArea = () => ({ top: covered + 76, side: 60, bottom: 136 });
+  function clearArea() {
+    const size = map.getSize();
+    let top = covered.top + 76;
+    let bottom = 136;
+    // Always leave some room, or the map can't be framed at all.
+    const squeeze = Math.min(1, Math.max(0, size.y - 90) / (top + bottom));
+    top *= squeeze;
+    bottom *= squeeze;
+    return { top, bottom, left: covered.left + 60, right: 60 };
+  }
 
   function isClear(place) {
-    const { top, side, bottom } = clearArea();
+    const { top, bottom, left, right } = clearArea();
     const slack = 24; // re-frame a little late, so the map doesn't twitch
     const size = map.getSize();
     const p = map.latLngToContainerPoint([place.lat, place.lng]);
-    return p.x > side - slack && p.x < size.x - side + slack &&
+    return p.x > left - slack && p.x < size.x - right + slack &&
       p.y > top - slack && p.y < size.y - bottom + slack;
   }
 
@@ -172,11 +181,11 @@ export function createMap(element, onMoved = () => {}) {
     if (!spot) return;
     const points = [[spot.lat, spot.lng]];
     if (here) points.push([here.lat, here.lng]);
-    const { top, side, bottom } = clearArea();
+    const { top, bottom, left, right } = clearArea();
     fitting = true;
     map.invalidateSize({ animate: false });
     map.fitBounds(points, {
-      paddingTopLeft: [side, top], paddingBottomRight: [side, bottom],
+      paddingTopLeft: [left, top], paddingBottomRight: [right, bottom],
       maxZoom: 17, animate: false,
     });
     fitting = false;
@@ -218,10 +227,10 @@ export function createMap(element, onMoved = () => {}) {
       fit();
     },
     setSpotLabel(label) { spotPin.setIcon(pinIcon(L, 'pin-spot', label)); },
-    /** Tell the map how much of its top edge the card hides. */
-    setCovered(height) {
-      if (height === covered) return;
-      covered = height;
+    /** Tell the map how much of its top or left edge the card hides. */
+    setCovered(next) {
+      if (next.top === covered.top && next.left === covered.left) return;
+      covered = next;
       if (!userMoved) fit();
     },
     /** Signal is back: fetch the pictures we couldn't get before. */

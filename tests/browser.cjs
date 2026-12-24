@@ -45,6 +45,8 @@ const until = async (what, fn, ms = 9000) => {
       state.tiles++;
       return route.fulfill({ body: tilePng, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' } });
     });
+    // Lets a test pretend time has passed: window.skew = milliseconds.
+    await ctx.addInitScript('{ const now = Date.now; window.skew = 0; Date.now = () => now() + window.skew; }');
     if (init) await ctx.addInitScript(init);
     const page = await ctx.newPage();
     page.on('pageerror', (e) => { console.error('PAGE ERROR', e); process.exitCode = 1; });
@@ -53,6 +55,15 @@ const until = async (what, fn, ms = 9000) => {
     const shot = (n) => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/${n}.png` });
     return { ctx, page, state, text, shot, seen: (id) => page.locator(`#${id}`).isVisible() };
   }
+
+  // Two quick taps in the same place, whatever is there by the second one.
+  const doubleTap = async (page, selector) => {
+    const b = await page.locator(selector).boundingBox();
+    for (let i = 0; i < 2; i++) {
+      await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+      await page.waitForTimeout(80);
+    }
+  };
 
   const turnAndroid = (page, alpha) => page.evaluate((a) => {
     clearInterval(window.fakeCompass);
@@ -315,6 +326,82 @@ const until = async (what, fn, ms = 9000) => {
     await b.ctx.close();
   });
 
+  // ---------- Sideways, old GPS, double taps, storage refused ----------
+  scenarios.push(async () => {
+    const { ctx, page, text, shot, seen } = await phone('Pixel 7', {
+      init: `Storage.prototype.setItem = () => { throw new Error('full'); };
+        window.locks = 0;
+        Object.defineProperty(navigator, 'wakeLock', { value: { request: async () => {
+          window.locks++;
+          return { released: false, async release() { this.released = true; window.locks--; } };
+        } } });`,
+    });
+    await until('start', () => seen('remember'));
+    await page.click('#remember');
+    await until('warns when the phone refuses to store it', async () => (await text('saved-advice')).includes("wouldn't store"));
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'saved-title', 'screen readers land on the heading');
+    await page.click('#saved-note');
+    await page.fill('#note', 'Row F');
+    await page.keyboard.press('Escape');
+    assert.equal(await text('saved-note'), 'Row F', 'Back keeps what was typed');
+    if (await page.locator('#message').isVisible()) await page.click('#message-ok');
+    await page.waitForTimeout(500);
+    await doubleTap(page, '#guide-me');
+    assert.equal(await page.locator('#confirm-back').isVisible(), false, 'double tap does not press the next button');
+    assert.equal(await page.evaluate(() => window.locks), 1, 'screen stays on');
+    await page.click('#go-home');
+    assert.equal(await page.evaluate(() => window.locks), 0, 'screen may sleep again');
+    await page.click('#to-my-spot');
+    await until('unstored spot survives going home', async () => (await text('spot-note')) === 'Row F');
+
+    const pinsClear = () => page.evaluate(() => {
+      const box = (q) => document.querySelector(q).getBoundingClientRect();
+      const card = box('#card');
+      return ['.pin-here', '.pin-spot'].every((c) => {
+        const p = box(`#map ${c}`);
+        const underCard = p.left < card.right && p.right > card.left && p.top < card.bottom && p.bottom > card.top;
+        return p.left >= 0 && p.right <= innerWidth && p.top >= 0 && p.bottom <= innerHeight && !underCard;
+      });
+    });
+    await ctx.setGeolocation(north(3000));
+    await until('3 km', async () => (await text('distance')) === '3,000 m');
+    for (const [width, height] of [[740, 330], [568, 320], [320, 480], [412, 839]]) {
+      await page.setViewportSize({ width, height });
+      await until(`both pins visible at ${width}x${height}`, pinsClear);
+      if (width === 740) { await page.waitForTimeout(600); await shot('30-sideways'); }
+    }
+
+    await ctx.setGeolocation(north(3));
+    await until('nearly there', () => seen('near'));
+    await ctx.setGeolocation(null);
+    await page.evaluate(() => { window.skew = 10 * 60000; });
+    await until('old GPS drops the nearly-there message', async () =>
+      !(await seen('near')) && (await text('gps-note')).includes('Waiting for GPS'));
+    await shot('31-old-gps');
+    await ctx.close();
+  });
+  scenarios.push(async () => {
+    const { ctx, page, text, shot, seen } = await phone('Pixel 7', {
+      init: `navigator.geolocation.watchPosition = (ok) => {
+        const fix = (lat, timestamp) => ok({ timestamp, coords: { latitude: lat, longitude: 0, accuracy: timestamp ? 9 : 3, heading: null, speed: null } });
+        setTimeout(() => fix(10, 0), 50);
+        setTimeout(() => fix(20, 3600000), 1000);
+        return 1;
+      };
+      const at = Date.now();
+      localStorage.setItem('ping.last.v1', JSON.stringify({ clearedAt: at, spot: { lat: 1, lng: 1, accuracy: 1, savedAt: 1 } }));`,
+    });
+    await page.setViewportSize({ width: 320, height: 568 });
+    await until('fits the smallest phone', async () => (await seen('bring-back')) &&
+      page.evaluate(() => document.documentElement.scrollHeight <= innerHeight));
+    await page.waitForTimeout(700);
+    await shot('32-smallest');
+    await page.click('#remember');
+    await until('an hour-old position is not saved', async () => (await text('saved-accuracy')) === '9 m', 12000);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('ping.spot.v1')).lat), 20);
+    await ctx.close();
+  });
+
   // ---------- Location refused ----------
   scenarios.push(async () => {
     const { ctx, page, text, shot, seen } = await phone('Pixel 7', { geo: false });
@@ -325,6 +412,7 @@ const until = async (what, fn, ms = 9000) => {
     assert.equal(await page.locator('#help-location [data-phone=iphone]').isVisible(), false);
     await shot('10-help');
     await page.click('#close-help');
+    await until('ready for offline', () => seen('offline-ready'));
     await ctx.setOffline(true);
     await page.reload();
     await until('start screen works offline', () => seen('remember'));

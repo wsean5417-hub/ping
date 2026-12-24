@@ -25,7 +25,13 @@ export function validSpot(s) {
   return { ...spot, note: cleanText([prefix, cleanText(s.note, 200)].filter(Boolean).join(', '), 200) };
 }
 
+// If the phone won't store things, keep them until the page is closed.
+const memory = new Map();
+/** False if your own spot will be lost when the page closes. */
+export const isSpotStored = () => !memory.has(KEY);
+
 function load(key) {
+  if (memory.has(key)) return validSpot(memory.get(key));
   try {
     return validSpot(JSON.parse(localStorage.getItem(key)));
   } catch {
@@ -42,8 +48,10 @@ function save(key, spot) {
     localStorage.setItem(key, JSON.stringify(spot));
     // Ask the browser not to tidy our data away. It may say no; that's fine.
     navigator.storage?.persist?.().catch(() => {});
+    memory.delete(key);
     return true;
   } catch {
+    memory.set(key, spot);
     return false;
   }
 }
@@ -52,6 +60,7 @@ export const saveSpot = (spot) => save(KEY, spot);
 export const saveFriendSpot = (spot) => save(FRIEND_KEY, spot);
 
 export function clearFriendSpot() {
+  memory.delete(FRIEND_KEY);
   try {
     localStorage.removeItem(FRIEND_KEY);
   } catch { /* nothing stored */ }
@@ -59,6 +68,7 @@ export function clearFriendSpot() {
 
 /** Clears the spot, keeping a copy for a day in case it was a mistake. */
 export function clearSpot(spot) {
+  memory.delete(KEY);
   try {
     if (spot) localStorage.setItem(LAST_KEY, JSON.stringify({ spot, clearedAt: Date.now() }));
   } catch { /* no room for a copy */ }

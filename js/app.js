@@ -5,7 +5,7 @@ import {
 } from './geo.js';
 import {
   clearFriendSpot, clearSpot, forgetLastSpot, loadFriendSpot, loadLastSpot, loadSpot,
-  onSpotChangedElsewhere, saveFriendSpot, saveSpot,
+  isSpotStored, onSpotChangedElsewhere, saveFriendSpot, saveSpot,
 } from './storage.js';
 import { CODE_RANGE_M, cleanCode, makeCode, makeLink, readCode, readLink } from './share.js';
 import { createArrowCheck } from './arrowcheck.js';
@@ -28,12 +28,19 @@ const setText = (id, text) => {
   if ($(id).textContent !== text) $(id).textContent = text;
 };
 
+let settling;
 function showScreen(name) {
   for (const el of document.querySelectorAll('[data-screen]')) {
     el.hidden = el.dataset.screen !== name;
   }
   document.body.dataset.showing = name;
   scrollTo(0, 0);
+  // Ignore taps for a moment, so a double tap can't press the next screen's button.
+  document.body.classList.add('settling');
+  clearTimeout(settling);
+  settling = setTimeout(() => document.body.classList.remove('settling'), 450);
+  // Tells screen readers that the screen has changed.
+  document.querySelector(`[data-screen="${name}"] [tabindex="-1"]`)?.focus({ preventScroll: true });
   $('picture').hidden = !['start', 'saving'].includes(name);
   $('backdrop').hidden = !['saved', 'share', 'received'].includes(name);
   $('go-home').hidden = name !== 'finding';
@@ -50,7 +57,7 @@ async function showStart() {
   $('to-my-spot').hidden = !mine;
   $('last-spot').hidden = Boolean(mine) || !loadLastSpot();
   $('to-friend').hidden = !friend;
-  $('start-notes').hidden = Boolean(friend); // makes room on small phones
+  $('start-notes').hidden = Boolean(friend) || !$('last-spot').hidden; // makes room on small phones
   if (friend) setText('to-friend', `Friend's spot, ${friend.via === 'code' ? '' : 'sent '}${timeAgo(friend.savedAt)}`);
   // A different famous place each time. Say where it is, so nobody thinks
   // Ping has got their location wrong.
@@ -127,7 +134,7 @@ async function rememberThisSpot() {
     if (!error?.problem) throw error;
     // A failed "Try again" must not lose the spot saved before it.
     const earlier = loadSpot();
-    if (earlier) showSaved(earlier, true);
+    if (earlier) showSaved(earlier, isSpotStored());
     else showStart();
     explainNoPosition('Spot not saved', error.problem);
   }
@@ -139,7 +146,11 @@ function showSaved(spot, stored) {
   const poor = spot.accuracy > POOR_ACCURACY_M;
   setText('saved-title', poor ? 'Spot saved, but not very exactly' : 'Spot saved');
   setText('saved-accuracy', formatMetres(spot.accuracy));
-  let advice = 'You can close Ping. Your spot will still be here.';
+  // Safari can clear a website's data after a week without a visit.
+  const mayForget = isIphone && !navigator.standalone;
+  let advice = mayForget
+    ? 'You can close Ping. Open it at least once a week, or your iPhone may forget this spot.'
+    : 'You can close Ping. Your spot will still be here.';
   if (!stored) {
     advice = "Your phone wouldn't store this spot. Keep this page open, and turn off private browsing next time.";
   } else if (spot.accuracy > 500) {
@@ -333,6 +344,8 @@ function saveNote() {
 }
 for (const id of ['saved-note', 'spot-note', 'add-note']) $(id).onclick = editNote;
 $('note-save').onclick = saveNote;
+// The phone's Back button closes the box. Keep what was typed.
+$('note-editor').oncancel = (event) => { event.preventDefault(); saveNote(); };
 $('note-cancel').onclick = () => $('note-editor').close();
 
 // ---------- Finding the way back ----------
@@ -365,7 +378,7 @@ function startFinding(spot, kind = 'mine') {
     map = createMap($('map'), (moved) => { $('recentre').hidden = !moved; });
   }
   map?.setSpotLabel(kind === 'mine' ? 'Your spot' : 'Friend');
-  map?.setCovered($('card').offsetHeight);
+  map?.setCovered(coveredByCard());
   map?.show(spot, null);
   followLocation();
   compass.start(); // on iPhone this may answer 'needs-tap'
@@ -404,6 +417,8 @@ function stopFinding() {
   $('add-note').hidden = true;
   $('note-editor').close();
   $('confirm-back').close();
+  screenLock?.release().catch(() => {});
+  screenLock = null;
   showStart();
 }
 
@@ -426,12 +441,16 @@ function draw() {
   const age = finding.kind === 'mine' ? `saved ${timeAgo(spot.savedAt)}` : friendAge(spot);
   setText('saved-ago', age[0].toUpperCase() + age.slice(1));
 
+  const stale = Boolean(here) && Date.now() - here.at > STALE_MS;
+  $('guide').classList.toggle('stale', stale);
+
   let place = 'far';
   let bearing = null;
   if (here) {
     const distance = distanceBetween(here, spot);
     const range = errorRange(spot, here);
-    place = proximity(distance, range, finding.near);
+    // An old position can't tell us they're nearly there.
+    place = stale ? 'far' : proximity(distance, range, finding.near);
     finding.near = place !== 'far';
     bearing = bearingBetween(here, spot);
 
@@ -565,12 +584,20 @@ $('directions').onclick = (event) => {
 $('recentre').onclick = () => map?.recentre();
 
 // The card grows and shrinks with its messages. Keep the pins clear of it.
-new ResizeObserver(() => {
+// With the phone sideways, the card is at the left instead of the top.
+const sideways = matchMedia('(orientation: landscape) and (max-height: 500px)');
+const coveredByCard = () => (sideways.matches
+  ? { top: 0, left: $('card').offsetLeft + $('card').offsetWidth }
+  : { top: $('card').offsetHeight, left: 0 });
+
+function cardChanged() {
   const height = $('card').offsetHeight;
   if (!height) return;
   document.body.style.setProperty('--card', `${height}px`);
-  map?.setCovered(height);
-}).observe($('card'));
+  map?.setCovered(coveredByCard());
+}
+new ResizeObserver(cardChanged).observe($('card'));
+sideways.addEventListener('change', cardChanged);
 
 // ---------- Screen, signal and offline ----------
 
@@ -581,10 +608,12 @@ let screenLock = null;
 async function keepScreenOn() {
   if (!finding || document.visibilityState !== 'visible') return;
   try {
-    if (!screenLock || screenLock.released) screenLock = await navigator.wakeLock?.request('screen');
+    if (screenLock && !screenLock.released) return;
+    screenLock = await navigator.wakeLock?.request('screen');
+    if (!finding) screenLock?.release(); // they left while we were asking
   } catch { /* e.g. battery saver; the app still works */ }
 }
-document.addEventListener('visibilitychange', keepScreenOn);
+document.addEventListener('visibilitychange', () => { keepScreenOn(); requestDraw(); });
 
 setInterval(requestDraw, 5000); // keeps "Saved 5 minutes ago" up to date
 

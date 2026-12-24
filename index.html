@@ -2,6 +2,8 @@
 <html lang="en-GB">
 <head>
   <meta charset="utf-8">
+  <!-- Only Ping's own files, plus OpenStreetMap's map pictures, may load here. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://tile.openstreetmap.org; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Ping</title>
   <meta name="description" content="Find your way back to a spot, or to a friend.">
@@ -52,7 +54,7 @@
         </button>
       </div>
       <div class="sheet">
-        <h1>Save where you are. Find your way back.</h1>
+        <h1 tabindex="-1">Save where you are. Find your way back.</h1>
         <div id="start-notes"><p id="offline-ready" class="quiet" hidden>✓ Ready to work without signal</p></div>
         <div id="last-spot" class="row" hidden>
           <button id="bring-back">Bring back last spot</button>
@@ -71,7 +73,7 @@
     <section data-screen="saving" hidden>
       <div class="sheet">
         <div class="spinner" aria-hidden="true"></div>
-        <h1 id="saving-title">Finding this spot…</h1>
+        <h1 id="saving-title" tabindex="-1">Finding this spot…</h1>
         <p id="saving-progress" role="status">Stand still for a few seconds.</p>
         <button id="cancel-saving" class="big">Cancel</button>
       </div>
@@ -80,7 +82,7 @@
     <!-- 3. Saved -->
     <section data-screen="saved" hidden>
       <div id="saved-sheet" class="sheet">
-        <h1 id="saved-title">Spot saved</h1>
+        <h1 id="saved-title" tabindex="-1">Spot saved</h1>
         <p class="accuracy">Accurate to about <strong id="saved-accuracy"></strong></p>
         <p id="saved-advice"></p>
         <button id="save-again" class="big" hidden>Try again</button>
@@ -92,7 +94,7 @@
     <!-- Sending your location -->
     <section data-screen="share" hidden>
       <div id="share-sheet" class="sheet">
-        <h1>Send your location</h1>
+        <h1 tabindex="-1">Send your location</h1>
         <p id="share-accuracy" class="quiet"></p>
         <input id="share-note" type="text" maxlength="100" autocomplete="off" aria-label="Add a message" placeholder="Add a message, like what you're next to">
         <button id="share-link" class="big primary">Send link</button>
@@ -108,7 +110,7 @@
     <!-- A friend's location has arrived -->
     <section data-screen="received" hidden>
       <div id="received-sheet" class="sheet">
-        <h1 id="received-title"></h1>
+        <h1 id="received-title" tabindex="-1"></h1>
         <p id="received-note" class="said" hidden></p>
         <p id="received-about"></p>
         <p id="received-replaces" class="quiet" hidden>This replaces the last spot a friend sent you. Your own spot isn't affected.</p>
@@ -121,8 +123,8 @@
     <section data-screen="finding" hidden>
       <div id="map"></div>
 
-      <div id="card">
-        <div id="find-problem" class="problem" hidden>
+      <div id="card" tabindex="-1" role="region" aria-label="Directions">
+        <div id="find-problem" class="problem" role="alert" hidden>
           <p id="find-problem-text"></p>
           <div class="row">
             <button id="find-retry">Try again</button>
@@ -160,38 +162,38 @@
     </section>
   </main>
 
-  <dialog id="note-editor">
-    <h2><label for="note">Note</label></h2>
+  <dialog id="note-editor" aria-labelledby="note-title">
+    <h2 id="note-title"><label for="note">Note</label></h2>
     <textarea id="note" rows="4" maxlength="200" autocomplete="off" placeholder="For example: floor, door code, parking bay"></textarea>
     <p class="quiet">Stays on this phone, but anyone using it can read it.</p>
     <button id="note-save" class="big primary">Save</button>
     <button id="note-cancel" class="big">Cancel</button>
   </dialog>
 
-  <dialog id="code-entry">
-    <h2><label for="code">Enter their code</label></h2>
+  <dialog id="code-entry" aria-labelledby="code-title">
+    <h2 id="code-title"><label for="code">Enter their code</label></h2>
     <input id="code" type="text" inputmode="numeric" maxlength="9" autocomplete="off" placeholder="6 numbers" aria-describedby="code-problem">
     <p id="code-problem" class="quiet" role="status"></p>
     <button id="code-go" class="big primary">Find them</button>
     <button id="code-cancel" class="big">Cancel</button>
   </dialog>
 
-  <dialog id="confirm-back">
+  <dialog id="confirm-back" aria-labelledby="confirm-title">
     <h2 id="confirm-title">Are you back?</h2>
     <p id="confirm-text">This clears your spot and note. You can bring them back for the next 24 hours.</p>
     <button id="back-yes" class="big done">Yes, I'm back</button>
     <button id="back-no" class="big">Not yet</button>
   </dialog>
 
-  <dialog id="message">
+  <dialog id="message" aria-labelledby="message-title">
     <h2 id="message-title"></h2>
     <p id="message-text"></p>
     <button id="message-how" class="big" hidden>Show me how</button>
     <button id="message-ok" class="big primary">OK</button>
   </dialog>
 
-  <dialog id="help">
-    <h2>Help</h2>
+  <dialog id="help" aria-labelledby="help-title">
+    <h2 id="help-title">Help</h2>
     <details id="help-location">
       <summary>Location is blocked</summary>
       <div data-phone="iphone">
@@ -239,7 +241,7 @@
     </details>
     <details id="help-home">
       <summary>Put Ping on your Home Screen</summary>
-      <p><b>iPhone:</b> in Safari, tap <b>Share</b>, then <b>Add to Home Screen</b>.</p>
+      <p><b>iPhone:</b> in Safari, tap <b>Share</b> (it may be behind the <b>•••</b> button), then <b>Add to Home Screen</b>.</p>
       <p><b>Android:</b> in Chrome, tap <b>⋮</b>, then <b>Add to Home screen</b>.</p>
       <p>Do this before you save a spot. A spot saved in the browser may not appear in the Home Screen version.</p>
     </details>

@@ -5,6 +5,8 @@
 
 const GPS_OPTIONS = { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 };
 const RESTART_AFTER_MS = 20000;
+const OLD_FIX_MS = 10000;
+const SECOND_LOOK_MS = 2500;
 const numberOrNull = (n) => (Number.isFinite(n) ? n : null);
 
 function blockedReason() {
@@ -32,7 +34,7 @@ export function watchLocation({ onReading, onProblem }) {
     if (watchId !== null) navigator.geolocation.clearWatch(watchId);
     lastActivity = Date.now();
     watchId = navigator.geolocation.watchPosition(
-      ({ coords }) => {
+      ({ coords, timestamp }) => {
         lastActivity = Date.now();
         denied = false;
         onReading({
@@ -40,6 +42,7 @@ export function watchLocation({ onReading, onProblem }) {
           lng: coords.longitude,
           accuracy: coords.accuracy,
           at: Date.now(),
+          fixedAt: timestamp,
           course: numberOrNull(coords.heading),
           speed: numberOrNull(coords.speed),
         });
@@ -79,7 +82,9 @@ export function takeBestReading({
 } = {}) {
   return new Promise((resolve, reject) => {
     let best = null;
+    let count = 0;
     let settleTimer = null;
+    let goodTimer = null;
     let finished = false;
     let stop = () => {};
 
@@ -87,6 +92,7 @@ export function takeBestReading({
       if (finished) return;
       finished = true;
       clearTimeout(settleTimer);
+      clearTimeout(goodTimer);
       clearTimeout(giveUpTimer);
       stop();
       if (best) resolve(best);
@@ -98,10 +104,18 @@ export function takeBestReading({
     stop = watchLocation({
       onReading(reading) {
         if (finished) return;
-        if (!best || reading.accuracy <= best.accuracy) best = reading;
+        // Phones can hand over an old position first. Compare the phone's own
+        // timestamps, not our clock, which may not match.
+        const bestIsOld = best && reading.fixedAt - best.fixedAt > OLD_FIX_MS;
+        if (!best || bestIsOld || reading.accuracy <= best.accuracy) best = reading;
+        count++;
         onProgress(best);
         settleTimer ??= setTimeout(finish, settleMs);
-        if (best.accuracy <= goodEnoughM) finish();
+        // Good already? Wait briefly for a second reading, in case it's old.
+        if (best.accuracy <= goodEnoughM) {
+          if (count > 1) finish();
+          else goodTimer = setTimeout(finish, SECOND_LOOK_MS);
+        }
       },
       onProblem(problem) {
         // 'unavailable' is often temporary; keep trying until giveUpMs.
