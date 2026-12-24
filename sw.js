@@ -2,7 +2,7 @@
 //
 // IMPORTANT: after changing ANY file, increase VERSION by one. Phones keep
 // using the old copy until this number changes.
-const VERSION = 5;
+const VERSION = 6;
 
 const APP_CACHE = `ping-app-${VERSION}`;
 const TILE_CACHE = 'ping-tiles-v1'; // same name as in js/map.js
@@ -20,18 +20,6 @@ const APP_FILES = [
   './js/net.js',
   './js/places.js',
   './js/storage.js',
-  './places/amsterdam.svg',
-  './places/barcelona.svg',
-  './places/cape-town.svg',
-  './places/istanbul.svg',
-  './places/london.svg',
-  './places/new-york.svg',
-  './places/paris.svg',
-  './places/rio.svg',
-  './places/rome.svg',
-  './places/san-francisco.svg',
-  './places/sydney.svg',
-  './places/tokyo.svg',
   './vendor/leaflet.css',
   './vendor/leaflet.js',
   './vendor/magvar.js',
@@ -39,6 +27,9 @@ const APP_FILES = [
   './icons/icon-192.png',
   './icons/icon-512.png',
 ];
+
+// Pictures behind the start screen. Kept once seen, not downloaded in advance.
+const PLACE_CACHE = 'ping-places-v1'; // same name as in js/places.js
 
 const TILE_HOST = 'tile.openstreetmap.org';
 const TILE_FRESH_MS = 7 * 24 * 60 * 60 * 1000;
@@ -68,10 +59,21 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.hostname === TILE_HOST) {
     event.respondWith(tile(event));
+  } else if (url.origin === location.origin && url.pathname.includes('/places/')) {
+    event.respondWith(placePicture(event));
   } else if (url.origin === location.origin && !url.pathname.endsWith('/online.txt')) {
     event.respondWith(appFile(request));
   }
 });
+
+async function placePicture(event) {
+  const cache = await caches.open(PLACE_CACHE);
+  const saved = await cache.match(event.request.url);
+  if (saved) return saved;
+  const reply = await fetch(event.request);
+  if (reply.ok) event.waitUntil(cache.put(event.request.url, reply.clone()).catch(() => {}));
+  return reply;
+}
 
 async function appFile(request) {
   const cache = await caches.open(APP_CACHE);

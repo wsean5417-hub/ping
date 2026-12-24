@@ -4,7 +4,7 @@ const { chromium, devices } = require('playwright');
 const http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert/strict');
 
 const ROOT = path.join(__dirname, '..');
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain' };
 const SPOT = { latitude: 51.5, longitude: -0.12, accuracy: 4 };
 const north = (m, accuracy = 5) => ({ ...SPOT, latitude: SPOT.latitude + m / 111195, accuracy });
 
@@ -78,6 +78,7 @@ const until = async (what, fn, ms = 9000) => {
     assert.ok(await page.evaluate(() => document.querySelector('#place').getBoundingClientRect().top
       >= document.querySelector('[data-screen=start] .sheet').getBoundingClientRect().bottom), 'label is below the box');
     assert.equal(state.tiles, 0);
+    assert.ok(await page.evaluate(() => document.querySelector('#remember').getBoundingClientRect().top > innerHeight * 0.36), 'button leaves the landmark visible');
     await page.waitForTimeout(500);
     await page.click('#picture a >> nth=0', { trial: true });
     await shot('1-start');
@@ -247,7 +248,7 @@ const until = async (what, fn, ms = 9000) => {
     await until('no compass: falls back to direction words', async () => (await text('turn')).includes('No compass found'));
     await page.click('#back');
     await page.click('#back-yes');
-    await until('start fits a small phone without scrolling', async () => (await seen('place')) &&
+    await until('start fits a small phone without scrolling', async () => (await text('place')).includes('Just for show') &&
       page.evaluate(() => document.documentElement.scrollHeight <= innerHeight));
     await page.waitForTimeout(600);
     await shot('15-small-start');

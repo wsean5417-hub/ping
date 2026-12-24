@@ -7,7 +7,7 @@ import { clearSpot, loadSpot, onSpotChangedElsewhere, saveSpot } from './storage
 import { takeBestReading, watchLocation } from './location.js';
 import { createCompass } from './compass.js';
 import { createBackdrop, createMap } from './map.js';
-import { PLACES } from './places.js';
+import { keepPicture, nextPlace, pictureUrl } from './places.js';
 import { watchConnection } from './net.js';
 import { openHelp } from './help.js';
 import magnetic from '../vendor/magvar.js';
@@ -35,14 +35,17 @@ function showScreen(name) {
 // ---------- Maps behind the simple screens ----------
 
 let place = null;
-function showStart() {
+async function showStart() {
   showScreen('start');
-  // A different famous street each time. Say where it is, so nobody thinks
+  // A different famous place each time. Say where it is, so nobody thinks
   // Ping has got their location wrong.
-  const others = PLACES.filter((p) => p !== place);
-  place = others[Math.floor(Math.random() * others.length)];
-  $('picture').style.backgroundImage = `url("places/${place.picture}.svg")`;
+  const next = await nextPlace(place);
+  if (!next) return;
+  place = next;
+  $('picture').style.backgroundImage = `url("${pictureUrl(place)}")`;
   setText('place', `Just for show: ${place.name}`);
+  $('place').classList.add('ready');
+  keepPicture(place);
 }
 
 let backdrop; // made the first time it's needed

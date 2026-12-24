@@ -15,7 +15,9 @@ it has been opened online.
 
 After changing any file, increase `VERSION` in `sw.js` by one, or phones will
 keep the old copy. The new version appears the *second* time Ping is opened.
-A new file must also be added to the list in `sw.js`.
+A new file must also be added to the list in `sw.js` (not the pictures in
+`places/`: phones keep those once seen. If you change one, increase the number
+in `ping-places-v1` in both `sw.js` and `js/places.js`).
 
 | File | Job |
 | --- | --- |
@@ -26,8 +28,8 @@ A new file must also be added to the list in `sw.js`.
 | `js/geo.js` | Distance, direction and wording |
 | `js/storage.js` | Remembering the spot |
 | `js/map.js` | Backup map |
-| `js/places.js`, `places/` | Famous streets shown behind the start screen |
-| `tools/draw_places.py` | Draws those pictures; only needed to add a place |
+| `js/places.js`, `places/` | Famous places shown behind the start screen |
+| `tools/` | Makes those 3D pictures; only needed to add or change one |
 | `js/net.js` | Checking whether the internet really works |
 | `js/help.js` | Help window |
 | `sw.js` | Opening without signal, and keeping viewed map pictures |
