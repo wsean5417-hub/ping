@@ -132,7 +132,7 @@ section > * { pointer-events: auto; }
   font-size: min(.85rem, (100vw - 72px) / (var(--letters, 40) * .54)); padding: 0 14px; border-radius: 14px;
   background: var(--card-bg); color: var(--soft); box-shadow: var(--shadow);
 }
-#remember {
+.orb {
   position: relative;
   width: min(50vw, 27vh, 230px);
   min-width: 158px;
@@ -152,9 +152,9 @@ section > * { pointer-events: auto; }
   color: var(--accent-ink);
   box-shadow: 0 0 0 8px #fff, 0 14px 40px 8px #0e111659;
 }
-#remember svg { width: 42px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.orb svg { width: 42px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
 /* A slow "ping" spreading out from the button. */
-#remember::before {
+.orb::before {
   content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 50%;
   border: 6px solid var(--accent); animation: ping 3s ease-out infinite;
 }
@@ -171,7 +171,7 @@ section > * { pointer-events: auto; }
 @keyframes spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) {
   .spinner { animation-duration: 4s; }
-  #remember::before { animation: none; opacity: 0; }
+  .orb::before { animation: none; opacity: 0; }
   button { transition: none; }
 }
 
@@ -300,14 +300,28 @@ section > * { pointer-events: auto; }
   display: flex; align-items: center; gap: 10px;
 }
 .note-button::before { content: "✎"; font-size: 1.2em; }
+.note-button.from-friend::before { content: "“"; font-size: 2em; line-height: .5; align-self: start; margin-top: .3em; }
 #spot-note { min-height: 44px; padding: 10px 12px; font-size: 1rem; border-radius: 14px; }
 /* Long notes show two lines; tapping opens the whole thing. */
 #spot-note span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-textarea {
+textarea, input {
   width: 100%; font: inherit; color: inherit; background: var(--paper);
   border: 2px solid var(--soft); border-radius: 14px; padding: 12px; resize: none;
 }
 ::placeholder { color: var(--soft); opacity: .85; font-size: .85em; }
+
+#code { font-size: 2rem; font-weight: 700; text-align: center; letter-spacing: .08em; font-variant-numeric: tabular-nums; }
+#code::placeholder { font-size: 1.2rem; font-weight: 500; letter-spacing: 0; }
+
+/* ---------- Sending and receiving ---------- */
+.wide { width: 100%; }
+.pair { width: 100%; gap: 8px; }
+.pair button { flex: auto; background: var(--quiet-bg); font-size: min(.95rem, 4.2vw); padding: 8px 6px; }
+#to-friend { background: var(--accent); color: var(--accent-ink); font-size: .95rem; }
+#share-sheet { gap: 12px; }
+.code { width: 100%; border-top: 1px solid var(--quiet-bg); padding-top: 12px; }
+.code strong { display: block; font-size: 2.6rem; font-weight: 750; line-height: 1.15; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+.said { font-size: 1.2rem; font-weight: 650; overflow-wrap: anywhere; }
 
 /* ---------- Pop-ups ---------- */
 dialog {

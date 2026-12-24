@@ -1,6 +1,8 @@
-// Remembers the saved spot on this phone, even after the page is closed.
+// Remembers spots on this phone, even after the page is closed. Your own spot
+// and one a friend sent are kept apart, so neither can replace the other.
 
 const KEY = 'ping.spot.v1';
+const FRIEND_KEY = 'ping.friend.v1';
 const LAST_KEY = 'ping.last.v1';
 const KEEP_LAST_MS = 24 * 60 * 60 * 1000;
 
@@ -23,24 +25,36 @@ export function validSpot(s) {
   return { ...spot, note: cleanText([prefix, cleanText(s.note, 200)].filter(Boolean).join(', '), 200) };
 }
 
-export function loadSpot() {
+function load(key) {
   try {
-    return validSpot(JSON.parse(localStorage.getItem(KEY)));
+    return validSpot(JSON.parse(localStorage.getItem(key)));
   } catch {
     return null;
   }
 }
+export const loadSpot = () => load(KEY);
+/** Also has via: 'link' or 'code'. Its note is the friend's message. */
+export const loadFriendSpot = () => load(FRIEND_KEY);
 
 /** Returns false if the phone refused to store it. */
-export function saveSpot(spot) {
+function save(key, spot) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(spot));
+    localStorage.setItem(key, JSON.stringify(spot));
     // Ask the browser not to tidy our data away. It may say no; that's fine.
     navigator.storage?.persist?.().catch(() => {});
     return true;
   } catch {
     return false;
   }
+}
+
+export const saveSpot = (spot) => save(KEY, spot);
+export const saveFriendSpot = (spot) => save(FRIEND_KEY, spot);
+
+export function clearFriendSpot() {
+  try {
+    localStorage.removeItem(FRIEND_KEY);
+  } catch { /* nothing stored */ }
 }
 
 /** Clears the spot, keeping a copy for a day in case it was a mistake. */
@@ -71,7 +85,7 @@ export function forgetLastSpot() {
   } catch { /* nothing stored */ }
 }
 
-/** Runs the callback if the spot changes in another tab. */
+/** Runs the callback if your own spot changes in another tab. */
 export function onSpotChangedElsewhere(callback) {
   addEventListener('storage', (e) => {
     if (e.key === KEY || e.key === null) callback(loadSpot());

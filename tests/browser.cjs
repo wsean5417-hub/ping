@@ -233,6 +233,88 @@ const until = async (what, fn, ms = 9000) => {
     await ctx.close();
   });
 
+  // ---------- Sending your location to a friend ----------
+  scenarios.push(async () => {
+    const a = await phone('Pixel 7', {
+      init: `navigator.share = async (d) => { window.shared = d; };
+        if (!localStorage.getItem('ping.spot.v1')) localStorage.setItem('ping.spot.v1', JSON.stringify({ lat: 51.6, lng: -0.12, accuracy: 6, savedAt: Date.now(), note: 'SECRET 99' }));`,
+    });
+    await until('own spot opens straight away', () => a.seen('distance'));
+    await a.page.click('#go-home');
+    await until('home offers the way back, not a new spot', async () => (await a.seen('to-my-spot')) && !(await a.seen('remember')));
+    await a.page.waitForTimeout(700);
+    await a.shot('20-home-with-spot');
+    await a.page.click('#send');
+    await until('ready to send', () => a.seen('share-code'));
+    const code = await a.text('share-code');
+    assert.match(code, /^\d{3} \d{3}$/);
+    await a.page.fill('#share-note', 'By the <i>blue</i> tent');
+    await a.page.waitForTimeout(500);
+    await a.shot('21-send');
+    await a.page.click('#share-link');
+    await until('link is shared', () => a.page.evaluate(() => Boolean(window.shared)));
+    const shared = await a.page.evaluate(() => window.shared);
+    assert.ok(!JSON.stringify(shared).includes('SECRET'), 'own note is never sent');
+    await a.page.click('#share-done');
+    assert.ok(await a.seen('to-my-spot'), 'own spot is still there');
+    await a.ctx.close();
+
+    const b = await phone('iPhone SE (3rd gen)', {
+      init: "if (!localStorage.getItem('ping.spot.v1')) localStorage.setItem('ping.spot.v1', JSON.stringify({ lat: 51.7, lng: -0.12, accuracy: 6, savedAt: Date.now(), note: 'My car' }));",
+    });
+    const requests = [];
+    b.ctx.on('request', (q) => requests.push(q.url()));
+    await b.ctx.setGeolocation(north(250));
+    await b.page.goto(shared.url); // same page, new link
+    await until('link shows the friend and message', async () => (await b.seen('received-go')) && (await b.text('received-note')) === '“By the <i>blue</i> tent”');
+    await b.page.waitForTimeout(500);
+    await b.shot('22-received');
+    await b.page.click('#received-go');
+    await until('guides to the friend', async () => (await b.text('distance')) === '250 m' && (await b.text('back')) === 'Found them');
+    assert.equal(await b.page.evaluate(() => location.hash), '');
+    assert.ok(requests.every((u) => !u.includes('blue')), 'nothing in the link is sent out');
+    assert.equal(await b.seen('add-note'), false);
+    await b.page.waitForTimeout(500);
+    await b.shot('23-to-friend');
+    await b.page.reload();
+    await until('two spots: asks which', async () => (await b.seen('to-my-spot')) && (await b.seen('to-friend')));
+    await until('home still fits a small phone', () => b.page.evaluate(() => document.documentElement.scrollHeight <= innerHeight));
+    await b.page.waitForTimeout(700);
+    await b.shot('24-both');
+    await b.page.click('#to-my-spot');
+    await until('own spot is untouched', async () => (await b.text('spot-note')) === 'My car' && (await b.text('back')) === "I'm back");
+    await b.page.click('#go-home');
+    await b.page.click('#to-friend');
+    await b.page.click('#back');
+    await b.page.click('#back-yes');
+    assert.ok((await b.seen('to-my-spot')) && !(await b.seen('to-friend')));
+
+    await b.ctx.setOffline(true);
+    b.state.down = true;
+    await b.page.reload();
+    await until('opens own spot again', () => b.seen('distance'));
+    await b.page.click('#go-home');
+    await b.page.click('#enter-code');
+    await b.page.fill('#code', '12');
+    await b.page.click('#code-go');
+    assert.ok((await b.text('code-problem')).includes('6 numbers'));
+    await b.page.fill('#code', code);
+    await b.shot('25-code');
+    await b.page.click('#code-go');
+    await until('code works offline', async () => /^About 2[45]\d m south of you/.test(await b.text('received-about')));
+    await b.shot('26-code-found');
+    await b.page.click('#received-go');
+    await until('guides by code', async () => /^2[45]\d m$/.test(await b.text('distance')) && (await b.text('saved-ago')).startsWith('Code entered'));
+    await b.ctx.setOffline(false);
+    b.state.down = false;
+    await b.page.goto(`${url}#live=1,abc`);
+    await until('unknown links are explained', async () => (await b.text('message-title')).includes('newer Ping'));
+    await b.page.click('#message-ok');
+    await b.page.goto(`${url}#spot=1,51.5`);
+    await until('broken links are explained', async () => (await b.text('message-title')).includes("doesn't work"));
+    await b.ctx.close();
+  });
+
   // ---------- Location refused ----------
   scenarios.push(async () => {
     const { ctx, page, text, shot, seen } = await phone('Pixel 7', { geo: false });

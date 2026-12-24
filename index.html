@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Ping</title>
-  <meta name="description" content="Find your way back to a spot you saved.">
+  <meta name="description" content="Find your way back to a spot, or to a friend.">
   <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e1116" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -29,6 +29,9 @@
     <button id="no-signal" class="round" hidden aria-label="No internet. Tap to learn more.">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-4M10 20v-8M15 20V8M20 20V4M3 3l18 18"/></svg>
     </button>
+    <button id="go-home" class="round" hidden aria-label="Back to the main screen">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7M6 9.5V20h12V9.5" stroke-linejoin="round"/></svg>
+    </button>
     <button id="add-note" class="round" hidden aria-label="Add a note">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4ZM13 7l4 4" stroke-linejoin="round"/></svg>
     </button>
@@ -36,20 +39,29 @@
   </header>
 
   <main>
-    <!-- 1. Nothing saved yet -->
+    <!-- 1. Main screen -->
     <section data-screen="start" hidden>
       <div class="middle">
-        <button id="remember">
+        <button id="to-my-spot" class="orb" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 17-7-4-7 4 7-17Z"/></svg>
+          Guide me back
+        </button>
+        <button id="remember" class="orb">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-6.4 7-12a7 7 0 1 0-14 0c0 5.6 7 12 7 12Z"/><circle cx="12" cy="10" r="2.5"/></svg>
           Remember this spot
         </button>
       </div>
       <div class="sheet">
         <h1>Save where you are. Find your way back.</h1>
-        <p id="offline-ready" class="quiet" hidden>✓ Ready to work without signal</p>
+        <div id="start-notes"><p id="offline-ready" class="quiet" hidden>✓ Ready to work without signal</p></div>
         <div id="last-spot" class="row" hidden>
           <button id="bring-back">Bring back last spot</button>
           <button id="forget-last" aria-label="Delete the last spot for good">Delete</button>
+        </div>
+        <button id="to-friend" class="wide" hidden></button>
+        <div class="row pair">
+          <button id="send">Send my location</button>
+          <button id="enter-code">Enter a code</button>
         </div>
       </div>
       <p id="place" class="tag"></p>
@@ -59,7 +71,7 @@
     <section data-screen="saving" hidden>
       <div class="sheet">
         <div class="spinner" aria-hidden="true"></div>
-        <h1>Finding this spot…</h1>
+        <h1 id="saving-title">Finding this spot…</h1>
         <p id="saving-progress" role="status">Stand still for a few seconds.</p>
         <button id="cancel-saving" class="big">Cancel</button>
       </div>
@@ -77,7 +89,35 @@
       </div>
     </section>
 
-    <!-- 4. Finding the way back: directions at the top, map everywhere else -->
+    <!-- Sending your location -->
+    <section data-screen="share" hidden>
+      <div id="share-sheet" class="sheet">
+        <h1>Send your location</h1>
+        <p id="share-accuracy" class="quiet"></p>
+        <input id="share-note" type="text" maxlength="100" autocomplete="off" aria-label="Add a message" placeholder="Add a message, like what you're next to">
+        <button id="share-link" class="big primary">Send link</button>
+        <div class="code">
+          <p>Or read out this code</p>
+          <strong id="share-code"></strong>
+          <p class="quiet">They open Ping and tap <b>Enter a code</b>. Works within 4 km. Doesn't include your message.</p>
+        </div>
+        <button id="share-done" class="wide">Done</button>
+      </div>
+    </section>
+
+    <!-- A friend's location has arrived -->
+    <section data-screen="received" hidden>
+      <div id="received-sheet" class="sheet">
+        <h1 id="received-title"></h1>
+        <p id="received-note" class="said" hidden></p>
+        <p id="received-about"></p>
+        <p id="received-replaces" class="quiet" hidden>This replaces the last spot a friend sent you. Your own spot isn't affected.</p>
+        <button id="received-go" class="big primary">Guide me there</button>
+        <button id="received-no" class="big">Not now</button>
+      </div>
+    </section>
+
+    <!-- 4. Finding the way: directions at the top, map everywhere else -->
     <section data-screen="finding" hidden>
       <div id="map"></div>
 
@@ -128,9 +168,17 @@
     <button id="note-cancel" class="big">Cancel</button>
   </dialog>
 
+  <dialog id="code-entry">
+    <h2><label for="code">Enter their code</label></h2>
+    <input id="code" type="text" inputmode="numeric" maxlength="9" autocomplete="off" placeholder="6 numbers" aria-describedby="code-problem">
+    <p id="code-problem" class="quiet" role="status"></p>
+    <button id="code-go" class="big primary">Find them</button>
+    <button id="code-cancel" class="big">Cancel</button>
+  </dialog>
+
   <dialog id="confirm-back">
-    <h2>Are you back?</h2>
-    <p>This clears your spot and note. You can bring them back for the next 24 hours.</p>
+    <h2 id="confirm-title">Are you back?</h2>
+    <p id="confirm-text">This clears your spot and note. You can bring them back for the next 24 hours.</p>
     <button id="back-yes" class="big done">Yes, I'm back</button>
     <button id="back-no" class="big">Not yet</button>
   </dialog>
@@ -177,6 +225,13 @@
       <p><b>"Arrow may be wrong"?</b> The compass disagrees with the way you're walking. Point the top of the phone where you're going. If the message stays, follow the map.</p>
       <p>You can always use the map instead. Drag it to look around, or pinch to zoom. Walk so the blue dot moves towards the yellow pin.</p>
     </details>
+    <details id="help-sharing">
+      <summary>Sending your location</summary>
+      <p>Tap <b>Send my location</b>, then send the link in any messaging app. Your friend taps it and gets an arrow to you. If you're on the map screen, tap the house first.</p>
+      <p><b>No internet?</b> Read out the 6-number code. It works if you're both within about 4 km and your friend has opened Ping before.</p>
+      <p>It shows where you were when you sent it. If you move, send it again.</p>
+      <p>Anyone with the link can see that place, and you can't take it back. The note on your own saved spot is never sent.</p>
+    </details>
     <details id="help-offline">
       <summary>Using Ping without signal</summary>
       <p>Open Ping once while you have internet. After that, the arrow and distance work without signal.</p>
@@ -194,7 +249,7 @@
       <p>Phones can't tell which floor you're on, so add it as a note. Ping shows it while you walk back.</p>
       <p>Use Ping for anything you need to get back to: friends, your car, your tent. It remembers the place, so it won't know if they move.</p>
       <p>Keep Ping open while you walk. It catches up when you come back to it.</p>
-      <p>Your spot and note stay on this phone. After you tap <b>I'm back</b>, Ping keeps them for a day in case it was a mistake, unless you tap <b>Delete</b>. The map comes from OpenStreetMap, which can see roughly which area you look at.</p>
+      <p>Your spot and note stay on this phone unless you choose to send your location. After you tap <b>I'm back</b>, Ping keeps them for a day in case it was a mistake, unless you tap <b>Delete</b>. The map comes from OpenStreetMap, which can see roughly which area you look at.</p>
     </details>
     <button id="close-help" class="big primary">Close</button>
   </dialog>

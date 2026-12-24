@@ -4,8 +4,10 @@ import {
   formatMetres, proximity, timeAgo, turnWords, wrap180,
 } from './geo.js';
 import {
-  clearSpot, forgetLastSpot, loadLastSpot, loadSpot, onSpotChangedElsewhere, saveSpot,
+  clearFriendSpot, clearSpot, forgetLastSpot, loadFriendSpot, loadLastSpot, loadSpot,
+  onSpotChangedElsewhere, saveFriendSpot, saveSpot,
 } from './storage.js';
+import { CODE_RANGE_M, cleanCode, makeCode, makeLink, readCode, readLink } from './share.js';
 import { createArrowCheck } from './arrowcheck.js';
 import { takeBestReading, watchLocation } from './location.js';
 import { createCompass } from './compass.js';
@@ -18,6 +20,7 @@ import magnetic from '../vendor/magvar.js';
 const POOR_ACCURACY_M = 30;
 const WEAK_GPS_M = 50;
 const STALE_MS = 30000;
+const OLD_SHARE_MS = 30 * 60000;
 
 const $ = (id) => document.getElementById(id);
 const setText = (id, text) => {
@@ -32,7 +35,8 @@ function showScreen(name) {
   document.body.dataset.showing = name;
   scrollTo(0, 0);
   $('picture').hidden = !['start', 'saving'].includes(name);
-  $('backdrop').hidden = name !== 'saved';
+  $('backdrop').hidden = !['saved', 'share', 'received'].includes(name);
+  $('go-home').hidden = name !== 'finding';
 }
 
 // ---------- Maps behind the simple screens ----------
@@ -40,7 +44,14 @@ function showScreen(name) {
 let place = null;
 async function showStart() {
   showScreen('start');
-  $('last-spot').hidden = !loadLastSpot();
+  const mine = loadSpot();
+  const friend = loadFriendSpot();
+  $('remember').hidden = Boolean(mine);
+  $('to-my-spot').hidden = !mine;
+  $('last-spot').hidden = Boolean(mine) || !loadLastSpot();
+  $('to-friend').hidden = !friend;
+  $('start-notes').hidden = Boolean(friend); // makes room on small phones
+  if (friend) setText('to-friend', `Friend's spot, ${friend.via === 'code' ? '' : 'sent '}${timeAgo(friend.savedAt)}`);
   // A different famous place each time. Say where it is, so nobody thinks
   // Ping has got their location wrong.
   const next = await nextPlace(place);
@@ -54,9 +65,9 @@ async function showStart() {
 }
 
 let backdrop; // made the first time it's needed
-function showSpotBehind(spot, covered) {
+function showSpotBehind(spot, covered, label) {
   if (backdrop === undefined) backdrop = createBackdrop($('backdrop'));
-  backdrop?.showSpot(spot, covered);
+  backdrop?.showSpot(spot, covered, label);
 }
 
 // ---------- Messages ----------
@@ -83,16 +94,28 @@ $('message-how').onclick = () => { $('message').close(); openHelp(helpTopic); };
 
 let cancelSaving = null;
 
-async function rememberThisSpot() {
+/** Shows the waiting screen while GPS settles. Throws { problem } if it can't. */
+function readPosition(title, options = {}) {
   showScreen('saving');
+  setText('saving-title', title);
   setText('saving-progress', 'Stand still for a few seconds.');
   cancelSaving = new AbortController();
+  return takeBestReading({
+    signal: cancelSaving.signal,
+    onProgress: (r) =>
+      setText('saving-progress', `Stand still. Accurate to about ${formatMetres(r.accuracy)} so far.`),
+    ...options,
+  });
+}
+
+function explainNoPosition(title, problem) {
+  if (problem === 'cancelled') return;
+  showMessage(title, LOCATION_PROBLEMS[problem], problem === 'denied' ? 'location' : null);
+}
+
+async function rememberThisSpot() {
   try {
-    const best = await takeBestReading({
-      signal: cancelSaving.signal,
-      onProgress: (r) =>
-        setText('saving-progress', `Stand still. Accurate to about ${formatMetres(r.accuracy)} so far.`),
-    });
+    const best = await readPosition('Finding this spot…');
     const before = loadSpot(); // "Try again" keeps the note already written
     const spot = {
       lat: best.lat, lng: best.lng, accuracy: best.accuracy, savedAt: Date.now(),
@@ -106,10 +129,7 @@ async function rememberThisSpot() {
     const earlier = loadSpot();
     if (earlier) showSaved(earlier, true);
     else showStart();
-    if (error.problem !== 'cancelled') {
-      showMessage('Spot not saved', LOCATION_PROBLEMS[error.problem],
-        error.problem === 'denied' ? 'location' : null);
-    }
+    explainNoPosition('Spot not saved', error.problem);
   }
 }
 
@@ -131,7 +151,7 @@ function showSaved(spot, stored) {
   $('save-again').hidden = !poor;
   showNote(spot);
   showScreen('saved');
-  showSpotBehind(spot, $('saved-sheet').offsetHeight + 40);
+  showSpotBehind(spot, $('saved-sheet').offsetHeight + 40, 'Your spot');
 }
 
 $('remember').onclick = rememberThisSpot;
@@ -142,22 +162,163 @@ $('guide-me').onclick = () => {
   startFinding(justSaved);
 };
 
+// ---------- Sending your location ----------
+
+let sharing = null;
+
+async function sendMyLocation() {
+  try {
+    const best = await readPosition('Finding where you are…');
+    sharing = { lat: best.lat, lng: best.lng, accuracy: best.accuracy, savedAt: Date.now() };
+    const poor = best.accuracy > POOR_ACCURACY_M ? '. For better, move into the open and start again' : '';
+    setText('share-accuracy', `Accurate to about ${formatMetres(best.accuracy)}${poor}`);
+    const code = makeCode(sharing);
+    setText('share-code', `${code.slice(0, 3)} ${code.slice(3)}`);
+    $('share-note').value = '';
+    setText('share-link', 'Send link');
+    showScreen('share');
+    showSpotBehind(sharing, $('share-sheet').offsetHeight + 40, 'You');
+  } catch (error) {
+    if (!error?.problem) throw error;
+    showStart();
+    explainNoPosition("Can't find where you are", error.problem);
+  }
+}
+
+async function sendLink() {
+  const page = location.origin + location.pathname.replace(/index\.html$/, '');
+  const url = makeLink({ ...sharing, note: $('share-note').value.trim() }, page);
+  if (navigator.share) {
+    try {
+      await navigator.share({ text: "Here's where I am. Tap to find me:", url });
+      return;
+    } catch (error) {
+      if (error.name === 'AbortError') return; // they closed the share menu
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    setText('share-link', 'Link copied. Paste it in a message');
+  } catch {
+    showMessage("Couldn't open sharing", 'Read out the code instead.');
+  }
+}
+
+$('send').onclick = sendMyLocation;
+$('share-link').onclick = sendLink;
+$('share-done').onclick = () => showStart();
+
+// ---------- Getting a friend's location ----------
+
+const friendAge = (spot) => `${spot.via === 'code' ? 'code entered' : 'sent'} ${timeAgo(spot.savedAt)}`;
+
+let received = null;
+function showReceived(spot, title, about) {
+  received = spot;
+  setText('received-title', title);
+  setText('received-about', about);
+  setText('received-note', `“${spot.note}”`);
+  $('received-note').hidden = !spot.note;
+  $('received-replaces').hidden = !loadFriendSpot();
+  showScreen('received');
+  showSpotBehind(spot, $('received-sheet').offsetHeight + 40, 'Friend');
+}
+
+// Take the spot out of the address, so reloading doesn't bring it back.
+const clearLink = () => history.replaceState(null, '', location.pathname + location.search);
+
+$('received-go').onclick = () => {
+  compass.start(); // must happen directly in this tap, for iPhone permission
+  clearLink();
+  saveFriendSpot(received);
+  startFinding(received, 'friend');
+};
+$('received-no').onclick = () => { clearLink(); showStart(); };
+
+/** Returns true if Ping was opened from a shared link. */
+function openLink() {
+  const link = readLink(location.hash);
+  if (!link) return false;
+  if (link.spot) {
+    const { savedAt, accuracy } = link.spot;
+    const old = Date.now() - savedAt > OLD_SHARE_MS ? ' They may have moved.' : '';
+    showReceived(link.spot, 'A friend sent you their location',
+      `Sent ${timeAgo(savedAt)}, accurate to about ${formatMetres(accuracy)}.${old}`);
+    return true;
+  }
+  clearLink();
+  showStart();
+  if (link.problem === 'unknown') {
+    showMessage('This link needs a newer Ping', 'Close Ping, open the link again, and it should work.');
+  } else {
+    showMessage("This link doesn't work", 'Part of it may be missing. Ask your friend to send it again.');
+  }
+  return true;
+}
+// A link tapped while Ping is already open: start afresh from it.
+addEventListener('hashchange', () => { if (readLink(location.hash)) location.reload(); });
+
+$('enter-code').onclick = () => {
+  $('code').value = '';
+  setText('code-problem', '');
+  $('code-entry').showModal();
+};
+$('code-cancel').onclick = () => $('code-entry').close();
+$('code').onkeydown = (event) => { if (event.key === 'Enter') useCode(); };
+$('code').oninput = () => setText('code-problem', '');
+$('code-go').onclick = useCode;
+
+async function useCode() {
+  const code = cleanCode($('code').value);
+  if (!code) {
+    setText('code-problem', 'The code should be 6 numbers.');
+    return;
+  }
+  $('code-entry').close();
+  try {
+    // A rough idea of where we are is enough to make sense of a code.
+    const here = await readPosition('Looking up the code…', { goodEnoughM: 300, settleMs: 4000 });
+    if (here.accuracy > 1000) {
+      showStart();
+      showMessage('Need a better location',
+        "Codes need your phone's exact location. Turn on Precise Location for your browser, or ask for a link instead.", 'location');
+      return;
+    }
+    const spot = readCode(code, here);
+    const distance = distanceBetween(here, spot);
+    const check = distance > CODE_RANGE_M
+      ? 'Codes only work within about 4 km, so this may be wrong. Ask for a link instead.'
+      : 'If that sounds wrong, check the code.';
+    showReceived(spot, 'Is this the place?',
+      `About ${formatMetres(distance)} ${directionWord(bearingBetween(here, spot))} of you. ${check}`);
+  } catch (error) {
+    if (!error?.problem) throw error;
+    showStart();
+    explainNoPosition("Can't use the code yet", error.problem);
+  }
+}
+
 // ---------- Note ----------
 
 function showNote({ note: text }) {
   setText('saved-note', text || 'Add a note');
   setText('spot-note-text', text);
   for (const id of ['saved-note', 'spot-note']) {
-    if (text) $(id).setAttribute('aria-label', `${text}. Tap to change.`);
+    if (text) $(id).setAttribute('aria-label', `${text}. Tap to ${finding?.kind === 'friend' ? 'read' : 'change'}.`);
     else $(id).removeAttribute('aria-label');
   }
+  $('spot-note').classList.toggle('from-friend', finding?.kind === 'friend');
   $('spot-note').hidden = !text;
-  $('add-note').hidden = Boolean(text) || !finding;
+  $('add-note').hidden = Boolean(text) || finding?.kind !== 'mine';
 }
 
 const currentSpot = () => finding?.spot ?? justSaved;
 
 function editNote() {
+  if (finding?.kind === 'friend') {
+    showMessage('Message from your friend', finding.spot.note);
+    return;
+  }
   $('note').value = currentSpot().note;
   $('note-editor').showModal();
 }
@@ -175,10 +336,11 @@ $('note-save').onclick = saveNote;
 $('note-cancel').onclick = () => $('note-editor').close();
 
 // ---------- Finding the way back ----------
-// startFinding() accepts any spot (see validSpot in storage.js). A spot sent by
-// a friend could be passed in here later without changing anything below.
+// Works the same for your own spot ('mine') and one a friend sent ('friend').
+// Everything below reads finding.spot afresh each time, so live sharing can
+// replace finding.spot as the friend moves, then call requestDraw().
 
-let finding = null; // { spot, stop, here, problem, near, arrowCheck }
+let finding = null; // { kind, spot, stop, here, problem, near, arrowCheck }
 let heading = null; // degrees from magnetic north
 let compassStatus = null;
 let map; // made the first time it's needed
@@ -192,15 +354,17 @@ const compass = createCompass({
   },
 });
 
-function startFinding(spot) {
+function startFinding(spot, kind = 'mine') {
   finding?.stop();
-  finding = { spot, stop: () => {}, here: null, problem: null, near: false, arrowCheck: createArrowCheck() };
+  finding = { kind, spot, stop: () => {}, here: null, problem: null, near: false, arrowCheck: createArrowCheck() };
   showNote(spot);
+  setText('back', kind === 'mine' ? "I'm back" : 'Found them');
   $('directions').href = directionsUrl(spot);
   showScreen('finding');
   if (map === undefined) {
     map = createMap($('map'), (moved) => { $('recentre').hidden = !moved; });
   }
+  map?.setSpotLabel(kind === 'mine' ? 'Your spot' : 'Friend');
   map?.setCovered($('card').offsetHeight);
   map?.show(spot, null);
   followLocation();
@@ -232,6 +396,7 @@ function followLocation() {
   });
 }
 
+/** Back to the main screen. Doesn't clear anything. */
 function stopFinding() {
   finding?.stop();
   finding = null;
@@ -258,7 +423,8 @@ function draw() {
     setText('find-problem-text', LOCATION_PROBLEMS[problem]);
     $('find-how').hidden = problem !== 'denied';
   }
-  setText('saved-ago', `Saved ${timeAgo(spot.savedAt)}`);
+  const age = finding.kind === 'mine' ? `saved ${timeAgo(spot.savedAt)}` : friendAge(spot);
+  setText('saved-ago', age[0].toUpperCase() + age.slice(1));
 
   let place = 'far';
   let bearing = null;
@@ -286,7 +452,7 @@ function draw() {
 function gpsNote(here, place, range) {
   const age = Date.now() - here.at;
   if (age > STALE_MS) return `Waiting for GPS. This is from ${timeAgo(here.at)}.`;
-  if (place === 'vague') return `Your spot is within about ${formatMetres(range)}. GPS can't be more exact here.`;
+  if (place === 'vague') return `${finding.kind === 'mine' ? 'Your spot is' : 'They are'} within about ${formatMetres(range)}. GPS can't be more exact here.`;
   if (here.accuracy > WEAK_GPS_M) return `GPS is weak: could be ${formatMetres(here.accuracy)} out`;
   return `GPS within ${formatMetres(here.accuracy)}`;
 }
@@ -349,9 +515,24 @@ $('turn-on-arrow').onclick = () => {
 $('find-retry').onclick = () => { followLocation(); requestDraw(); };
 $('find-how').onclick = () => openHelp('location');
 
-$('back').onclick = () => $('confirm-back').showModal();
+$('back').onclick = () => {
+  const mine = finding.kind === 'mine';
+  setText('confirm-title', mine ? 'Are you back?' : 'Found them?');
+  setText('confirm-text', mine
+    ? 'This clears your spot and note. You can bring them back for the next 24 hours.'
+    : "This clears the spot your friend sent. Your own spot isn't affected.");
+  setText('back-yes', mine ? "Yes, I'm back" : 'Yes, found them');
+  $('confirm-back').showModal();
+};
+$('go-home').onclick = stopFinding;
+$('to-my-spot').onclick = () => { compass.start(); startFinding(loadSpot()); };
+$('to-friend').onclick = () => { compass.start(); startFinding(loadFriendSpot(), 'friend'); };
 $('back-no').onclick = () => $('confirm-back').close();
-$('back-yes').onclick = () => { clearSpot(finding.spot); stopFinding(); };
+$('back-yes').onclick = () => {
+  if (finding.kind === 'mine') clearSpot(finding.spot);
+  else clearFriendSpot();
+  stopFinding();
+};
 
 $('bring-back').onclick = () => {
   const spot = loadLastSpot();
@@ -426,11 +607,19 @@ if ('serviceWorker' in navigator) {
 // ---------- Start ----------
 
 onSpotChangedElsewhere((spot) => {
+  // Don't interrupt sending, receiving or following a friend.
+  const atStart = document.body.dataset.showing === 'start';
+  if (finding?.kind !== 'mine' && !atStart) return;
   if (spot) startFinding(spot);
-  else if (finding) stopFinding();
+  else stopFinding();
 });
 
 loadLastSpot(); // deletes it if it's over a day old
-const saved = loadSpot();
-if (saved) startFinding(saved);
-else showStart();
+if (!openLink()) {
+  const mine = loadSpot();
+  const friend = loadFriendSpot();
+  // With one spot, go straight to it. With two, let them choose.
+  if (mine && !friend) startFinding(mine);
+  else if (friend && !mine) startFinding(friend, 'friend');
+  else showStart();
+}

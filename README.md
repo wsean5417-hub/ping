@@ -27,7 +27,8 @@ in `ping-places-v1` in both `sw.js` and `js/places.js`).
 | `js/compass.js` | Compass, including iPhone permission |
 | `js/arrowcheck.js` | Warns when the compass disagrees with the way you walk |
 | `js/geo.js` | Distance, direction and wording |
-| `js/storage.js` | Remembering the spot |
+| `js/storage.js` | Remembering your spot and a friend's |
+| `js/share.js` | Making and reading links and codes |
 | `js/map.js` | Backup map |
 | `js/places.js`, `places/` | Famous places shown behind the start screen |
 | `tools/` | Makes those 3D pictures; only needed to add or change one |
@@ -35,13 +36,20 @@ in `ping-places-v1` in both `sw.js` and `js/places.js`).
 | `js/help.js` | Help window |
 | `sw.js` | Opening without signal, and keeping viewed map pictures |
 
-## Adding "send my location" later
+## Sharing
 
-A spot is just `{ lat, lng, accuracy, savedAt, note }`. `startFinding(spot)` in
-`js/app.js` works with any spot, so one read from a link or fetched with a code
-can use the same screen. Pass it through `validSpot()` from `js/storage.js`
-first, because links can contain anything. Notes may hold access codes, so
-leave `note` out of anything shared unless the person chooses to include it.
+`js/share.js` turns a spot into a link or a 6-digit code. There is no server:
+the link holds the spot after its `#`, which browsers never send anywhere, and
+the code says which 10 m square someone is in, so it only makes sense to a
+phone within about 4 km. A friend's spot is stored apart from your own.
+
+### Adding live sharing later
+
+It needs a small online service to pass positions between phones. The app is
+ready for it: give live links their own word (`#live=...`) in `readLink()`,
+call `startFinding(spot, 'friend')`, then replace `finding.spot` as positions
+arrive and call `requestDraw()`. In `js/map.js`, `show()` re-centres whenever
+it gets a new spot object, so that needs relaxing for a moving one.
 
 ## Tests
 

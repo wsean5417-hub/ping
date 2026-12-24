@@ -94,7 +94,7 @@ const pinIcon = (L, className, label) => L.divIcon({
   className: '', html: `<div class="${className}"><span>${label}</span></div>`, iconSize: [0, 0],
 });
 
-/** A still, sharp map of the saved spot, for behind the "Spot saved" card. */
+/** A still, sharp map of one spot, for behind a card. Labels must be our own words. */
 export function createBackdrop(element) {
   const L = window.L;
   if (!L) return null;
@@ -107,12 +107,13 @@ export function createBackdrop(element) {
   map.attributionControl.setPrefix(false);
   const tiles = createTileLayer(L, { sharp: true });
   const marker = L.marker([0, 0], {
-    icon: pinIcon(L, 'pin-spot', 'Your spot'), interactive: false, keyboard: false,
+    icon: pinIcon(L, 'pin-spot', ''), interactive: false, keyboard: false,
   });
 
   return {
     /** covered: pixels hidden at the bottom, so the spot sits above them. */
-    showSpot(spot, covered) {
+    showSpot(spot, covered, label) {
+      marker.setIcon(pinIcon(L, 'pin-spot', label));
       map.invalidateSize({ animate: false });
       const centre = map.project([spot.lat, spot.lng], zoom).add([0, covered / 2]);
       map.setView(map.unproject(centre, zoom), zoom, { animate: false });
@@ -216,6 +217,7 @@ export function createMap(element, onMoved = () => {}) {
       setMoved(false);
       fit();
     },
+    setSpotLabel(label) { spotPin.setIcon(pinIcon(L, 'pin-spot', label)); },
     /** Tell the map how much of its top edge the card hides. */
     setCovered(height) {
       if (height === covered) return;

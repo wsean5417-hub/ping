@@ -1,7 +1,7 @@
 {
   "name": "Ping",
   "short_name": "Ping",
-  "description": "Find your way back to a spot you saved.",
+  "description": "Find your way back to a spot, or to a friend.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

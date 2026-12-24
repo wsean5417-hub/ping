@@ -79,6 +79,44 @@ test('wrong-arrow check', async () => {
   assert.equal(walk(120).isWrong(90000), false, 'old warnings fade');
 });
 
+test('codes work anywhere for a friend within range', async () => {
+  const { makeCode, readCode, cleanCode } = await import('../js/share.js');
+  for (const lat of [0, 0.00001, -33.8568, 51.5, 64.1, -54.8, 78.2]) {
+    for (const lng of [-0.00001, 0, 151.2153, -122.4, 179.9999, -179.9999]) {
+      for (const [n, e] of [[0, 0], [4000, 0], [-4000, 0], [0, 4000], [0, -4000], [2800, -2800], [-2800, 2800]]) {
+        const spot = { lat, lng };
+        const here = { lat: lat + n / 111195, lng: geo.wrap180(lng + e / (111195 * Math.cos(lat * Math.PI / 180))) };
+        const code = makeCode(spot);
+        assert.match(code, /^\d{6}$/);
+        const found = readCode(code, here);
+        assert.ok(geo.distanceBetween(found, spot) < 8, `${lat},${lng} from ${n},${e}: ${geo.distanceBetween(found, spot)} m out`);
+      }
+    }
+  }
+  assert.equal(cleanCode('482 915'), '482915');
+  assert.equal(cleanCode('482-915 '), '482915');
+  assert.equal(cleanCode('48291'), null);
+  assert.equal(cleanCode('4829155'), null);
+});
+
+test('links carry a spot safely', async () => {
+  const { makeLink, readLink } = await import('../js/share.js');
+  const now = 1.8e12;
+  const spot = { lat: -33.85678, lng: 151.21531, accuracy: 4.2, savedAt: now - 60000, note: "By Jo's tent (blue), 50% <b>é🎪</b>." };
+  const url = makeLink(spot, 'https://example.org/ping/');
+  assert.match(url, /^https:\/\/example\.org\/ping\/#spot=[\w.,%-]+$/);
+  assert.deepEqual(readLink(new URL(url).hash, now).spot, { ...spot, accuracy: 5, via: 'link' });
+  assert.equal(readLink('', now), null);
+  assert.equal(readLink('#top', now), null);
+  assert.equal(readLink('#live=1,abc', now).problem, 'unknown');
+  assert.equal(readLink('#spot=2,abc', now).problem, 'unknown');
+  for (const bad of ['1', '1,51.5', '1,99,0,5,abc', '1,51.5,200,5,abc', '1,x,0,5,abc', '1,51.5,0,-5,abc', '1,51.5,0,5,abc,%E0%A4%A', '']) {
+    assert.equal(readLink(`#spot=${bad}`, now).problem, 'broken', bad);
+  }
+  assert.equal(readLink('#spot=1,51.5,0,5,zzzzzzz', now).spot.savedAt, now, 'never from the future');
+  assert.equal(readLink(`#spot=1,51.5,0,5,abc,${'x'.repeat(5000)}`, now).spot.note.length, 200);
+});
+
 test('Android heading: flat, tilted, rolled, upright and sideways', () => {
   close(headingFromAngles(0, 0, 0), 0, 0.01);
   close(headingFromAngles(270, 0, 0), 90, 0.01); // alpha counts anticlockwise
