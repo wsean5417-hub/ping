@@ -1,0 +1,207 @@
+// Drives the real app in a pretend phone. Needs Playwright (and Chromium).
+// Set SHOTS=/some/folder to keep screenshots.
+const { chromium, devices } = require('playwright');
+const http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert/strict');
+
+const ROOT = path.join(__dirname, '..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain' };
+const SPOT = { latitude: 51.5, longitude: -0.12, accuracy: 4 };
+const north = (m, accuracy = 5) => ({ ...SPOT, latitude: SPOT.latitude + m / 111195, accuracy });
+
+const server = http.createServer((q, r) => {
+  let f = decodeURIComponent(q.url.split('?')[0]).replace(/^\/ping/, '');
+  if (f.endsWith('/')) f += 'index.html';
+  fs.readFile(path.join(ROOT, f), (e, d) => {
+    r.writeHead(e ? 404 : 200, { 'content-type': TYPES[path.extname(f)] || 'text/plain' });
+    r.end(d);
+  });
+});
+
+const until = async (what, fn, ms = 9000) => {
+  const end = Date.now() + ms;
+  let last;
+  while (Date.now() < end) {
+    last = await fn().catch((e) => e.message);
+    if (last === true) return console.log('ok -', what);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`FAILED: ${what} (last: ${last})`);
+};
+
+(async () => {
+  await new Promise((r) => server.listen(0, r));
+  const url = `http://localhost:${server.address().port}/ping/`;
+  const browser = await chromium.launch();
+  const tilePng = fs.readFileSync(path.join(ROOT, 'icons/icon-192.png'));
+
+  async function phone(device, { init, geo = true } = {}) {
+    const ctx = await browser.newContext({
+      ...devices[device], defaultBrowserType: undefined,
+      geolocation: SPOT, permissions: [...(geo ? ['geolocation'] : []), 'accelerometer', 'gyroscope', 'magnetometer'],
+    });
+    const state = { tiles: 0, down: false };
+    await ctx.route('https://tile.openstreetmap.org/**', (route) => {
+      if (state.down) return route.abort();
+      state.tiles++;
+      return route.fulfill({ body: tilePng, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' } });
+    });
+    if (init) await ctx.addInitScript(init);
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => { console.error('PAGE ERROR', e); process.exitCode = 1; });
+    await page.goto(url);
+    const text = (id) => page.locator(`#${id}`).innerText();
+    const shot = (n) => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/${n}.png` });
+    return { ctx, page, state, text, shot, seen: (id) => page.locator(`#${id}`).isVisible() };
+  }
+
+  const turnAndroid = (page, alpha) => page.evaluate((a) => {
+    clearInterval(window.fakeCompass);
+    window.fakeCompass = setInterval(() => window.dispatchEvent(new DeviceOrientationEvent(
+      'deviceorientationabsolute', { alpha: a, beta: 20, gamma: 0, absolute: true })), 50);
+  }, alpha);
+
+  const scenarios = [];
+
+  // ---------- Android, whole journey ----------
+  scenarios.push(async () => {
+    const { ctx, page, state, text, shot, seen } = await phone('Pixel 7');
+    await until('says it is ready for offline', () => seen('offline-ready'));
+    await shot('1-start');
+    await page.click('#remember');
+    await until('saves and shows accuracy', async () => (await text('saved-accuracy')) === '4 m');
+    await shot('2-saved');
+    await ctx.setGeolocation(north(200));
+    await page.click('#guide-me');
+    await turnAndroid(page, 0);
+    await until('200 m away', async () => (await text('distance')) === '200 m');
+    await until('facing north, spot is behind', async () => (await text('turn')) === "It's behind you");
+    await turnAndroid(page, 180);
+    await until('facing south, spot is ahead', async () => (await text('turn')) === 'Straight ahead');
+    await turnAndroid(page, 90);
+    await until('facing west, turn left', async () => (await text('turn')) === 'Turn left');
+    await until('map pictures loaded', async () => state.tiles > 0);
+    assert.equal(await seen('no-signal'), false);
+    await page.waitForTimeout(800);
+    await shot('3-finding');
+
+    await ctx.setOffline(true);
+    state.down = true;
+    await until('no-signal symbol appears', () => seen('no-signal'));
+    await page.reload();
+    await until('reopens offline with spot remembered', () => seen('distance'));
+    await turnAndroid(page, 180);
+    await ctx.setGeolocation(north(150));
+    await until('distance updates offline', async () => (await text('distance')) === '150 m');
+    await until('arrow works offline', async () => (await text('turn')) === 'Straight ahead');
+    await until('saved map pictures show offline', () => page.evaluate(() =>
+      [...document.querySelectorAll('.leaflet-tile img')].some((i) => i.naturalWidth > 0)));
+    await page.waitForTimeout(500);
+    await shot('4-offline');
+    await page.click('#bigger-map');
+    for (let i = 0; i < 2; i++) {
+      await page.click('.leaflet-control-zoom-out');
+      await page.waitForTimeout(600);
+    }
+    await until('zoomed-out offline map is filled from saved pictures', () => page.evaluate(() =>
+      [...document.querySelectorAll('.leaflet-tile img')].some((i) => i.naturalWidth > 0 && i.offsetWidth < 256)));
+    await shot('5-big-map');
+    await page.click('#smaller-map');
+    await page.click('#no-signal');
+    await shot('6-no-signal-message');
+    await page.click('#message-ok');
+
+    await ctx.setGeolocation(north(5));
+    await until('says nearly there', async () => (await text('near')).includes('nearly there, look around'));
+    await shot('7-near');
+    await ctx.setGeolocation(north(60, 120));
+    await until('poor GPS makes no nearly-there claim', async () =>
+      !(await seen('near')) && (await text('gps-note')).includes("can't be more exact"));
+    await ctx.setOffline(false);
+    state.down = false;
+    await until('no-signal symbol goes away', async () => !(await seen('no-signal')));
+
+    await page.click('#found');
+    await page.click('#found-no');
+    assert.ok(await seen('distance'));
+    await page.click('#found');
+    await shot('8-confirm');
+    await page.click('#found-yes');
+    await until('back to start', () => seen('remember'));
+    await page.reload();
+    await until('stays forgotten after reload', () => seen('remember'));
+
+    await ctx.setGeolocation({ ...SPOT, accuracy: 65 });
+    await page.click('#remember');
+    await until('poor reading offers Try again', () => seen('save-again'), 12000);
+    await shot('9-poor');
+    await ctx.close();
+  });
+
+  // ---------- Location refused ----------
+  scenarios.push(async () => {
+    const { ctx, page, text, shot, seen } = await phone('Pixel 7', { geo: false });
+    await page.click('#remember');
+    await until('explains refused location', async () => (await text('message-text')).includes("isn't allowed"));
+    await page.click('#message-how');
+    assert.ok(await page.locator('#help-location [data-phone=android]').isVisible());
+    assert.equal(await page.locator('#help-location [data-phone=iphone]').isVisible(), false);
+    await shot('10-help');
+    await ctx.close();
+  });
+
+  // ---------- iPhone compass permission (simulated in Chromium) ----------
+  const iphone = (answer) => `
+    window.asked = 0;
+    DeviceOrientationEvent.requestPermission = () => {
+      if (!navigator.userActivation.isActive) return Promise.reject(new DOMException('', 'NotAllowedError'));
+      window.asked++;
+      return Promise.resolve('${answer}');
+    };
+    localStorage.setItem('ping.spot.v1', JSON.stringify({ lat: 51.5, lng: -0.12, accuracy: 6, savedAt: Date.now() - 25 * 60000 }));`;
+  scenarios.push(async () => {
+    const { ctx, page, text, shot, seen } = await phone('iPhone SE (3rd gen)', { init: iphone('granted') });
+    await ctx.setGeolocation(north(-300));
+    await until('iPhone shows Turn on the arrow', () => seen('turn-on-arrow'));
+    await until('time since saved', async () => (await text('saved-ago')) === 'Saved 25 minutes ago');
+    await until('300 m', async () => (await text('distance')) === '300 m');
+    await shot('11-iphone-tap');
+    await page.click('#turn-on-arrow');
+    await page.evaluate(() => setInterval(() => {
+      const e = new Event('deviceorientation');
+      e.webkitCompassHeading = window.h ?? 270; e.webkitCompassAccuracy = window.acc ?? 10;
+      window.dispatchEvent(e);
+    }, 50));
+    await until('iPhone facing west, turn right', async () => (await text('turn')) === 'Turn right');
+    assert.equal(await page.evaluate(() => window.asked), 1);
+    await shot('12-iphone-arrow');
+    await page.evaluate(() => { window.acc = -1; });
+    await until('uncalibrated compass hides the arrow', async () =>
+      !(await seen('arrow')) && (await text('turn')).includes('figure of eight'));
+    await ctx.close();
+  });
+  scenarios.push(async () => {
+    const { ctx, page, text, shot, seen } = await phone('iPhone SE (3rd gen)', { init: iphone('denied') });
+    await ctx.setGeolocation(north(-300));
+    await until('button', () => seen('turn-on-arrow'));
+    await page.click('#turn-on-arrow');
+    await until('explains blocked compass', async () => (await text('turn-on-arrow')).includes('blocked'));
+    assert.ok(await seen('distance'));
+    assert.equal(await text('turn'), 'Head north');
+    await shot('13-iphone-denied');
+    await page.click('#turn-on-arrow');
+    assert.ok(await page.locator('#help-compass').getAttribute('open') !== null);
+    await ctx.close();
+  });
+  scenarios.push(async () => {
+    const { ctx, page, text } = await phone('Pixel 7', { init: iphone('granted').replace(/DeviceOrientationEvent[^]*?};/, '') });
+    await ctx.setGeolocation(north(-300));
+    await until('no compass: falls back to direction words', async () => (await text('turn')).includes('No compass found'));
+    await ctx.close();
+  });
+
+  // Each has its own pretend phone, so they can run side by side.
+  await Promise.all(scenarios.map((run) => run()));
+  await browser.close();
+  server.close();
+  console.log('All browser checks passed');
+})().catch((e) => { console.error(e); process.exit(1); });

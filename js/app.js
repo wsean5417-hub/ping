@@ -1,0 +1,323 @@
+// Ties everything together: which screen is showing and what it says.
+import {
+  bearingBetween, directionWord, distanceBetween, errorRange,
+  formatMetres, proximity, timeAgo, turnWords, wrap180,
+} from './geo.js';
+import { clearSpot, loadSpot, onSpotChangedElsewhere, saveSpot } from './storage.js';
+import { takeBestReading, watchLocation } from './location.js';
+import { createCompass } from './compass.js';
+import { createMap } from './map.js';
+import { watchConnection } from './net.js';
+import { openHelp } from './help.js';
+import magnetic from '../vendor/magvar.js';
+
+const POOR_ACCURACY_M = 30;
+const WEAK_GPS_M = 50;
+const STALE_MS = 30000;
+
+const $ = (id) => document.getElementById(id);
+const setText = (id, text) => {
+  // Only touch the page when words change, so screen readers aren't spammed.
+  if ($(id).textContent !== text) $(id).textContent = text;
+};
+
+function showScreen(name) {
+  for (const el of document.querySelectorAll('[data-screen]')) {
+    el.hidden = el.dataset.screen !== name;
+  }
+  scrollTo(0, 0);
+}
+
+// ---------- Messages ----------
+
+const LOCATION_PROBLEMS = {
+  denied: "Ping isn't allowed to see your location, so it can't guide you.",
+  unavailable: "Your phone can't find its location. Check Location is turned on, and move into the open.",
+  unsupported: "This browser can't find your location. Try Safari on iPhone or Chrome on Android.",
+  insecure: 'Location only works on a secure page. The web address must start with https.',
+};
+
+let helpTopic = null;
+function showMessage(title, text, topic = null) {
+  setText('message-title', title);
+  setText('message-text', text);
+  helpTopic = topic;
+  $('message-how').hidden = !topic;
+  if (!$('message').open) $('message').showModal();
+}
+$('message-ok').onclick = () => $('message').close();
+$('message-how').onclick = () => { $('message').close(); openHelp(helpTopic); };
+
+// ---------- Saving a spot ----------
+
+let cancelSaving = null;
+
+async function rememberThisSpot() {
+  showScreen('saving');
+  setText('saving-progress', 'Stand still for a few seconds.');
+  cancelSaving = new AbortController();
+  try {
+    const best = await takeBestReading({
+      signal: cancelSaving.signal,
+      onProgress: (r) =>
+        setText('saving-progress', `Stand still. Accurate to about ${formatMetres(r.accuracy)} so far.`),
+    });
+    const spot = { lat: best.lat, lng: best.lng, accuracy: best.accuracy, savedAt: Date.now() };
+    const stored = saveSpot(spot);
+    showSaved(spot, stored);
+  } catch (error) {
+    if (!error?.problem) throw error;
+    // A failed "Try again" must not lose the spot saved before it.
+    const earlier = loadSpot();
+    if (earlier) showSaved(earlier, true);
+    else showScreen('start');
+    if (error.problem !== 'cancelled') {
+      showMessage('Spot not saved', LOCATION_PROBLEMS[error.problem],
+        error.problem === 'denied' ? 'location' : null);
+    }
+  }
+}
+
+let justSaved = null;
+function showSaved(spot, stored) {
+  justSaved = spot;
+  const poor = spot.accuracy > POOR_ACCURACY_M;
+  setText('saved-title', poor ? 'Spot saved, but not very exactly' : 'Spot saved');
+  setText('saved-accuracy', formatMetres(spot.accuracy));
+  let advice = 'You can close Ping. Your spot will still be here.';
+  if (!stored) {
+    advice = "Your phone wouldn't store this spot. Keep this page open, and turn off private browsing next time.";
+  } else if (spot.accuracy > 500) {
+    advice = "Your phone is only sharing a rough location. Turn on Precise Location for your browser in your phone's settings.";
+  } else if (poor) {
+    advice = 'Move into the open, away from buildings and trees, then try again.';
+  }
+  setText('saved-advice', advice);
+  $('save-again').hidden = !poor;
+  showScreen('saved');
+}
+
+$('remember').onclick = rememberThisSpot;
+$('save-again').onclick = rememberThisSpot;
+$('cancel-saving').onclick = () => cancelSaving?.abort();
+$('guide-me').onclick = () => {
+  compass.start(); // must happen directly in this tap, for iPhone permission
+  startFinding(justSaved);
+};
+
+// ---------- Finding the way back ----------
+// startFinding() accepts any { lat, lng, accuracy, savedAt }. A spot sent by
+// a friend could be passed in here later without changing anything below.
+
+let finding = null; // { spot, stop, here, problem, near }
+let heading = null; // degrees from magnetic north
+let compassStatus = null;
+let map; // made the first time it's needed
+let arrowAngle = 0;
+
+const compass = createCompass({
+  onHeading(h) { heading = h; requestDraw(); },
+  onStatus(status) {
+    compassStatus = status;
+    requestDraw();
+  },
+});
+
+function startFinding(spot) {
+  finding?.stop();
+  finding = { spot, stop: () => {}, here: null, problem: null, near: false };
+  showScreen('finding');
+  if (map === undefined) map = createMap($('map'));
+  if (!map) $('map-box').hidden = true;
+  map?.show(spot, null);
+  followLocation();
+  compass.start(); // on iPhone this may answer 'needs-tap'
+  keepScreenOn();
+  requestDraw();
+}
+
+function followLocation() {
+  const current = finding;
+  current.stop();
+  current.problem = null;
+  current.stop = watchLocation({
+    onReading(reading) {
+      current.here = reading;
+      current.problem = null;
+      map?.show(current.spot, reading);
+      requestDraw();
+    },
+    onProblem(problem) {
+      // A brief gap in GPS isn't worth a warning if we had a recent reading.
+      const recent = current.here && Date.now() - current.here.at < STALE_MS;
+      if (problem === 'unavailable' && recent) return;
+      current.problem = problem;
+      requestDraw();
+    },
+  });
+}
+
+function stopFinding() {
+  finding?.stop();
+  finding = null;
+  setBigMap(false);
+  $('confirm-found').close();
+  showScreen('start');
+}
+
+let drawQueued = false;
+function requestDraw() {
+  if (drawQueued) return;
+  drawQueued = true;
+  requestAnimationFrame(() => { drawQueued = false; draw(); });
+}
+
+function draw() {
+  if (!finding) return;
+  const { spot, here, problem } = finding;
+
+  $('find-problem').hidden = !problem;
+  if (problem) {
+    setText('find-problem-text', LOCATION_PROBLEMS[problem]);
+    $('find-how').hidden = problem !== 'denied';
+  }
+  setText('saved-ago', `Saved ${timeAgo(spot.savedAt)}`);
+
+  let place = 'far';
+  let bearing = null;
+  if (here) {
+    const distance = distanceBetween(here, spot);
+    const range = errorRange(spot, here);
+    place = proximity(distance, range, finding.near);
+    finding.near = place !== 'far';
+    bearing = bearingBetween(here, spot);
+
+    setText('distance', formatMetres(distance));
+    setText('gps-note', gpsNote(here, place, range));
+  } else {
+    setText('distance', '–');
+    setText('gps-note', problem ? '' : 'Finding where you are…');
+  }
+  // This close, GPS error makes any arrow random, so the message replaces it.
+  $('near').hidden = place !== 'near';
+  $('dial').hidden = place === 'near';
+  drawDial(place, bearing, here);
+}
+
+function gpsNote(here, place, range) {
+  const age = Date.now() - here.at;
+  if (age > STALE_MS) return `Waiting for GPS. This is from ${timeAgo(here.at)}.`;
+  if (place === 'vague') return `Your spot is within about ${formatMetres(range)}. GPS can't be more exact here.`;
+  if (here.accuracy > WEAK_GPS_M) return `GPS is weak: could be ${formatMetres(here.accuracy)} out`;
+  return `GPS accurate to about ${formatMetres(here.accuracy)}`;
+}
+
+function drawDial(place, bearing, here) {
+  const arrowWorks = ['on', 'shaky'].includes(compassStatus) && heading !== null;
+  const blocked = compassStatus === 'denied';
+  const needsTap = (blocked || compassStatus === 'needs-tap') && place !== 'near';
+  const showArrow = arrowWorks && bearing !== null && place !== 'near';
+  $('arrow').toggleAttribute('hidden', !showArrow);
+  $('turn-on-arrow').hidden = !needsTap;
+  setText('turn-on-arrow', blocked ? 'Arrow is blocked. Show me how to fix it' : 'Turn on the arrow');
+
+  let inDial = '';
+  let below = '';
+  if (place === 'near') {
+    // Nothing to add: the big message says it all.
+  } else if (needsTap) {
+    below = bearing === null ? '' : `Head ${directionWord(bearing)}`;
+  } else if (bearing === null) {
+    inDial = finding.problem ? 'No location' : 'Finding you…';
+  } else if (showArrow) {
+    const trueHeading = heading + magneticOffset(here);
+    const relative = wrap180(bearing - trueHeading);
+    arrowAngle += wrap180(relative - arrowAngle); // always turn the short way
+    $('arrow').style.transform = `rotate(${arrowAngle.toFixed(1)}deg)`;
+    below = compassStatus === 'shaky'
+      ? 'Compass unsure: move your phone in a figure of eight'
+      : turnWords(relative);
+  } else {
+    inDial = `Head ${directionWord(bearing)}`;
+    below = {
+      none: 'No compass found. Use the map.',
+      shaky: 'Compass unsure: move your phone in a figure of eight',
+    }[compassStatus] ?? '';
+  }
+  setText('dial-text', inDial);
+  $('dial-text').hidden = !inDial;
+  setText('turn', below);
+}
+
+// Compasses point to magnetic north, which can be over 15° from true north.
+let offsetFor = null;
+let offset = 0;
+function magneticOffset(here) {
+  if (!offsetFor || distanceBetween(offsetFor, here) > 20000) {
+    offsetFor = here;
+    offset = magnetic.magvar(here.lat, here.lng);
+  }
+  return offset;
+}
+
+$('turn-on-arrow').onclick = () => {
+  if (compassStatus === 'denied') openHelp('compass');
+  else compass.start();
+};
+$('find-retry').onclick = () => { followLocation(); requestDraw(); };
+$('find-how').onclick = () => openHelp('location');
+
+$('found').onclick = () => $('confirm-found').showModal();
+$('found-no').onclick = () => $('confirm-found').close();
+$('found-yes').onclick = () => { clearSpot(); stopFinding(); };
+
+// ---------- Map ----------
+
+function setBigMap(big) {
+  if (document.body.classList.contains('map-is-big') === big) return;
+  document.body.classList.toggle('map-is-big', big);
+  map?.setBig(big);
+}
+$('bigger-map').onclick = () => setBigMap(true);
+$('smaller-map').onclick = () => setBigMap(false);
+$('recentre').onclick = () => map?.recentre();
+
+// ---------- Screen, signal and offline ----------
+
+// Stop the phone dimming while walking. Not every phone supports this.
+let screenLock = null;
+async function keepScreenOn() {
+  if (!finding || document.visibilityState !== 'visible') return;
+  try {
+    if (!screenLock || screenLock.released) screenLock = await navigator.wakeLock?.request('screen');
+  } catch { /* e.g. battery saver; the app still works */ }
+}
+document.addEventListener('visibilitychange', keepScreenOn);
+
+setInterval(requestDraw, 5000); // keeps "Saved 5 minutes ago" up to date
+
+watchConnection((online) => {
+  $('no-signal').hidden = online;
+  if (online) map?.retryGaps();
+});
+$('no-signal').onclick = () => showMessage(
+  'No internet right now',
+  'The arrow and distance still work. The map only shows the parts you have already looked at.',
+);
+$('open-help').onclick = () => openHelp();
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  navigator.serviceWorker.ready.then(() => { $('offline-ready').hidden = false; });
+}
+
+// ---------- Start ----------
+
+onSpotChangedElsewhere((spot) => {
+  if (spot) startFinding(spot);
+  else if (finding) stopFinding();
+});
+
+const saved = loadSpot();
+if (saved) startFinding(saved);
+else showScreen('start');

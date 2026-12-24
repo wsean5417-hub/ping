@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Ping</title>
+  <meta name="description" content="Find your way back to a spot you saved.">
+  <meta name="theme-color" content="#fffdf5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#14130f" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Ping">
+  <!-- OpenStreetMap needs to know which site its map pictures are for. -->
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="vendor/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <span class="name">Ping</span>
+    <button id="no-signal" class="round" hidden aria-label="No internet. Tap to learn more.">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-4M10 20v-8M15 20V8M20 20V4M3 3l18 18"/></svg>
+    </button>
+    <button id="open-help" class="round" aria-label="Help">?</button>
+  </header>
+
+  <main>
+    <!-- 1. Nothing saved yet -->
+    <section data-screen="start" hidden>
+      <h1>Save where you are now. Find your way back later.</h1>
+      <button id="remember" class="big primary">Remember this spot</button>
+      <p id="offline-ready" class="quiet" hidden>✓ Ready to work without signal</p>
+    </section>
+
+    <!-- 2. Listening to GPS -->
+    <section data-screen="saving" hidden>
+      <div class="spinner" aria-hidden="true"></div>
+      <h1>Finding this spot…</h1>
+      <p id="saving-progress" role="status">Stand still for a few seconds.</p>
+      <button id="cancel-saving" class="big">Cancel</button>
+    </section>
+
+    <!-- 3. Saved -->
+    <section data-screen="saved" hidden>
+      <h1 id="saved-title">Spot saved</h1>
+      <p class="accuracy">Accurate to about <strong id="saved-accuracy"></strong></p>
+      <p id="saved-advice"></p>
+      <button id="save-again" class="big" hidden>Try again</button>
+      <button id="guide-me" class="big primary">Guide me back</button>
+    </section>
+
+    <!-- 4. Finding the way back -->
+    <section data-screen="finding" hidden>
+      <div id="find-problem" class="problem" hidden>
+        <p id="find-problem-text"></p>
+        <div class="row">
+          <button id="find-retry">Try again</button>
+          <button id="find-how">Show me how</button>
+        </div>
+      </div>
+
+      <div id="near" hidden role="status">You're nearly there, look around</div>
+
+      <div id="dial">
+        <svg id="arrow" viewBox="0 0 100 100" aria-hidden="true" hidden>
+          <path d="M50 8 L84 86 L50 68 L16 86 Z"/>
+        </svg>
+        <button id="turn-on-arrow" hidden>Turn on the arrow</button>
+        <p id="dial-text"></p>
+      </div>
+      <p id="turn"></p>
+      <p id="distance">–</p>
+      <p id="gps-note" class="quiet"></p>
+      <p id="saved-ago" class="quiet"></p>
+
+      <div id="map-box">
+        <div id="map"></div>
+        <button id="bigger-map" aria-label="Make the map bigger"><span>Bigger map</span></button>
+        <div id="map-tools">
+          <button id="recentre">Show both</button>
+          <button id="smaller-map">Close map</button>
+        </div>
+      </div>
+
+      <button id="found" class="big found">Found them</button>
+    </section>
+  </main>
+
+  <dialog id="confirm-found">
+    <h2>Found them?</h2>
+    <p>Ping will forget this spot.</p>
+    <button id="found-yes" class="big found">Yes, found them</button>
+    <button id="found-no" class="big">Keep looking</button>
+  </dialog>
+
+  <dialog id="message">
+    <h2 id="message-title"></h2>
+    <p id="message-text"></p>
+    <button id="message-how" class="big" hidden>Show me how</button>
+    <button id="message-ok" class="big primary">OK</button>
+  </dialog>
+
+  <dialog id="help">
+    <h2>Help</h2>
+    <details id="help-location">
+      <summary>Location is blocked</summary>
+      <div data-phone="iphone">
+        <h3>iPhone</h3>
+        <ol>
+          <li>Open <b>Settings</b>, then <b>Privacy &amp; Security</b>, then <b>Location Services</b>. Turn it on.</li>
+          <li>On the same page, tap <b>Safari Websites</b> (or the browser you use).</li>
+          <li>Choose <b>While Using the App</b> and turn on <b>Precise Location</b>.</li>
+          <li>Close Ping, open it again and tap <b>Allow</b>.</li>
+        </ol>
+      </div>
+      <div data-phone="android">
+        <h3>Android</h3>
+        <ol>
+          <li>Swipe down from the top of the screen and turn on <b>Location</b>.</li>
+          <li>In Chrome, tap the small symbol to the left of the web address, then <b>Permissions</b>.</li>
+          <li>Turn on <b>Location</b>. If asked, choose <b>Precise</b>.</li>
+          <li>Reload the page.</li>
+        </ol>
+      </div>
+    </details>
+    <details id="help-compass">
+      <summary>The arrow is missing or wrong</summary>
+      <p><b>Arrow pointing the wrong way?</b> Hold the phone flat, away from metal, magnets and magnetic cases. Move it in a figure of eight a few times.</p>
+      <div data-phone="iphone">
+        <p><b>Tapped "Don't Allow" on an iPhone?</b> Close Safari completely (swipe it off the screen), open Ping again, tap <b>Turn on the arrow</b>, then <b>Allow</b>.</p>
+      </div>
+      <div data-phone="android">
+        <p><b>No arrow on Android?</b> In Chrome, tap the small symbol left of the web address, then <b>Permissions</b>, and allow <b>Motion sensors</b>. Some phones have no compass.</p>
+      </div>
+      <p>You can always use the map instead. Walk so the blue dot moves towards the yellow pin.</p>
+    </details>
+    <details id="help-offline">
+      <summary>Using Ping without signal</summary>
+      <p>Open Ping once while you have internet. After that, the arrow and distance work without signal.</p>
+      <p>The map shows only the parts you've already looked at. Elsewhere it shows you and your spot on a plain background.</p>
+    </details>
+    <details id="help-home">
+      <summary>Put Ping on your Home Screen</summary>
+      <p><b>iPhone:</b> in Safari, tap <b>Share</b>, then <b>Add to Home Screen</b>.</p>
+      <p><b>Android:</b> in Chrome, tap <b>⋮</b>, then <b>Add to Home screen</b>.</p>
+      <p>Do this before you save a spot. A spot saved in the browser may not appear in the Home Screen version.</p>
+    </details>
+    <details>
+      <summary>Good to know</summary>
+      <p>Ping remembers a place, not a person. If your friends move, it won't know.</p>
+      <p>Keep Ping open while you walk. It catches up when you come back to it.</p>
+      <p>Your spot stays on this phone. The map comes from OpenStreetMap, which can see roughly which area you look at.</p>
+    </details>
+    <button id="close-help" class="big primary">Close</button>
+  </dialog>
+
+  <noscript>Ping needs JavaScript. Please turn it on in your browser settings.</noscript>
+  <script src="vendor/leaflet.js" defer></script>
+  <script src="js/app.js" type="module"></script>
+</body>
+</html>

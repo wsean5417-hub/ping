@@ -1,0 +1,8 @@
+{
+  "name": "ping",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/unit.test.js && node tests/browser.cjs"
+  }
+}
