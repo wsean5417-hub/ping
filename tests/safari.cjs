@@ -60,7 +60,14 @@ const COMPASS = `
     await ctx.addInitScript(COMPASS + init);
     const page = await ctx.newPage();
     page.on('pageerror', (e) => { console.error('PAGE ERROR', e.message); process.exitCode = 1; });
-    page.on('console', (m) => { if (/Content Security Policy/.test(m.text())) { console.error('BLOCKED', m.text()); process.exitCode = 1; } });
+    // Playwright adds a style of its own for each screenshot, which Ping's rules rightly block.
+    let taking = 0;
+    const screenshot = page.screenshot.bind(page);
+    page.screenshot = async (options) => {
+      taking++;
+      try { return await screenshot(options); } finally { setTimeout(() => { taking--; }, 300); }
+    };
+    page.on('console', (m) => { if (/Content Security Policy/.test(m.text()) && !(taking && /stylesheet/.test(m.text()))) { console.error('BLOCKED', m.text()); process.exitCode = 1; } });
     await page.goto(url);
     return {
       ctx, page,
@@ -99,7 +106,8 @@ const COMPASS = `
       await until('200 m away', async () => (await text('distance')) === '200 m');
       if (await seen('turn-on-arrow')) await page.click('#turn-on-arrow');
       await page.evaluate(() => window.face(90));
-      await until('facing east: turn right', async () => (await text('turn')) === 'Turn right');
+      await until('facing east: turn right', async () => (await text('turn')) === 'Turn right'
+        || `${await text('turn')}, button ${await seen('turn-on-arrow')}, asked ${await page.evaluate(() => `${window.asked}, active ${navigator.userActivation?.isActive}, has been ${navigator.userActivation?.hasBeenActive}`)}`);
       assert.ok((await page.evaluate(() => window.asked)) >= 1, 'asked to use the compass');
       await page.evaluate(() => window.face(180));
       await until('facing south: straight ahead', async () => (await text('turn')) === 'Straight ahead');
