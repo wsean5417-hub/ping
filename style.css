@@ -150,7 +150,7 @@ section > * { pointer-events: auto; }
   align-items: center;
   justify-content: center;
   gap: 6px;
-  font-size: 1.35rem;
+  font-size: min(1.35rem, 28px);
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -.01em;
@@ -336,10 +336,14 @@ textarea, input {
 @media (max-height: 600px) and (orientation: portrait) {
   header { padding: 8px 0; }
   .middle { padding-bottom: 18px; }
-  .orb { min-width: 0; width: 136px; font-size: 1.1rem; }
+  .orb { min-width: 0; width: 136px; font-size: min(1.1rem, 23px); }
   .orb svg { width: 32px; }
   [data-screen="start"] h1 { font-size: 1.2rem; }
   [data-screen="start"] .sheet { padding: 12px 16px; }
+}
+/* Not enough room below the card for the map credit, so it goes at the top. */
+@media (max-height: 600px) {
+  #backdrop .maplibregl-ctrl-bottom-right { top: 10px; bottom: auto; right: calc(max(0px, (100vw - 520px) / 2) + 78px); max-width: calc(100vw - 210px); }
 }
 /* Phone sideways: directions on the left, map on the right. */
 @media (orientation: landscape) and (max-height: 500px) {
@@ -348,8 +352,8 @@ textarea, input {
     width: min(330px, 46vw); max-height: calc(100vh - 2 * var(--edge));
   }
   [data-showing="finding"] header { top: var(--edge); }
-  #actions { left: auto; right: max(10px, env(safe-area-inset-right)); transform: none; justify-content: flex-end; max-width: 50vw; }
-  #actions button, #actions .button { min-height: 48px; padding: 0 18px; }
+  #actions { left: auto; right: max(10px, env(safe-area-inset-right)); transform: none; justify-content: flex-end; max-width: 54vw; gap: 8px; }
+  #actions button, #actions .button { min-height: 48px; padding: 0 14px; font-size: .95rem; }
   #recentre { margin: 0; min-width: 0; }
 }
 

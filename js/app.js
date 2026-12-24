@@ -4,10 +4,10 @@ import {
   formatMetres, proximity, timeAgo, turnWords, wrap180,
 } from './geo.js';
 import {
-  clearFriendSpot, clearSpot, forgetLastSpot, loadFriendSpot, loadLastSpot, loadSpot,
+  cleanText, clearFriendSpot, clearSpot, forgetLastSpot, loadFriendSpot, loadLastSpot, loadSpot,
   isEverythingStored, isSpotStored, onSpotChangedElsewhere, saveFriendSpot, saveSpot,
 } from './storage.js';
-import { CODE_RANGE_M, cleanCode, makeCode, makeLink, readCode, readLink } from './share.js';
+import { CODE_ACCURACY_M, CODE_RANGE_M, cleanCode, makeCode, makeLink, readCode, readLink } from './share.js';
 import { createArrowCheck } from './arrowcheck.js';
 import { takeBestReading, watchLocation } from './location.js';
 import { createCompass } from './compass.js';
@@ -21,6 +21,7 @@ import magnetic from '../vendor/magvar.js';
 const POOR_ACCURACY_M = 30;
 const WEAK_GPS_M = 50;
 const STALE_MS = 30000;
+const SHARE_FRESH_MS = 3 * 60000;
 const OLD_SHARE_MS = 30 * 60000;
 
 const $ = (id) => document.getElementById(id);
@@ -52,8 +53,9 @@ function showScreen(name) {
 
 let place = null;
 let updateReady = false; // a newer Ping has been downloaded
-async function showStart() {
-  if (updateReady && isEverythingStored()) {
+/** explaining: a message is about to show, so don't reload it away. */
+async function showStart({ explaining = false } = {}) {
+  if (updateReady && !explaining && isEverythingStored()) {
     history.replaceState('main-screen', ''); // so it opens here, not on the map
     location.reload();
     return;
@@ -95,6 +97,8 @@ const LOCATION_PROBLEMS = {
 };
 
 let helpTopic = null;
+let afterMessage = null;
+$('message').onclose = () => { afterMessage?.(); afterMessage = null; };
 function showMessage(title, text, topic = null) {
   setText('message-title', title);
   setText('message-text', text);
@@ -138,16 +142,19 @@ async function rememberThisSpot() {
     };
     const stored = saveSpot(spot);
     showSaved(spot, stored);
-    keepMapAround(spot);
+    keepMaps();
   } catch (error) {
     if (!error?.problem) throw error;
     // A failed "Try again" must not lose the spot saved before it.
     const earlier = loadSpot();
     if (earlier) showSaved(earlier, isSpotStored());
-    else showStart();
+    else showStart({ explaining: error.problem !== 'cancelled' });
     explainNoPosition('Spot not saved', error.problem);
   }
 }
+
+const ROUGH_M = 500;
+const ROUGH_ADVICE = "Your phone is only sharing a rough location. Turn on Precise Location for your browser in your phone's settings.";
 
 let justSaved = null;
 function showSaved(spot, stored) {
@@ -162,8 +169,8 @@ function showSaved(spot, stored) {
     : 'You can close Ping. Your spot will still be here.';
   if (!stored) {
     advice = "Your phone wouldn't store this spot. Keep this page open, and turn off private browsing next time.";
-  } else if (spot.accuracy > 500) {
-    advice = "Your phone is only sharing a rough location. Turn on Precise Location for your browser in your phone's settings.";
+  } else if (spot.accuracy > ROUGH_M) {
+    advice = ROUGH_ADVICE;
   } else if (poor) {
     advice = 'Move into the open, away from buildings and trees, then try again.';
   }
@@ -187,35 +194,54 @@ $('guide-me').onclick = () => {
 let sharing = null;
 let resume = null; // what they were being guided to, to go back to afterwards
 
-function finishSharing() {
+function finishSharing(options) {
+  sharing = null;
   if (resume) startFinding(resume.spot, resume.kind);
-  else showStart();
+  else showStart(options);
 }
 
-async function sendMyLocation() {
+function sendMyLocation() {
   resume = finding && { spot: finding.spot, kind: finding.kind };
   endFinding();
+  $('share-note').value = '';
+  shareWhereIAm();
+}
+
+async function shareWhereIAm() {
   try {
     const best = await readPosition('Finding where you are…');
     sharing = { lat: best.lat, lng: best.lng, accuracy: best.accuracy, savedAt: Date.now() };
-    const poor = best.accuracy > POOR_ACCURACY_M ? '. For better, move into the open and start again' : '';
-    setText('share-accuracy', `Accurate to about ${formatMetres(best.accuracy)}${poor}`);
     const code = makeCode(sharing);
     setText('share-code', `${code.slice(0, 3)} ${code.slice(3)}`);
-    $('share-note').value = '';
     setText('share-link', 'Send link');
+    checkSharing();
     showScreen('share');
     showSpotBehind(sharing, $('share-sheet').offsetHeight + 40, 'You');
   } catch (error) {
     if (!error?.problem) throw error;
-    finishSharing();
+    finishSharing({ explaining: error.problem !== 'cancelled' });
     explainNoPosition("Can't find where you are", error.problem);
   }
 }
 
+/** A code can't say how old or rough it is, so only offer good, fresh ones. */
+function checkSharing() {
+  if (!sharing) return;
+  const { accuracy, savedAt } = sharing;
+  const old = Date.now() - savedAt > SHARE_FRESH_MS;
+  let about = `Accurate to about ${formatMetres(accuracy)}`;
+  if (old) about = `This is where you were ${timeAgo(savedAt)}.`;
+  else if (accuracy > ROUGH_M) about = ROUGH_ADVICE;
+  else if (accuracy > POOR_ACCURACY_M) about += '. For better, move into the open and start again';
+  setText('share-accuracy', about);
+  $('share-link').hidden = old;
+  $('share-again').hidden = !old;
+  $('share-code-box').hidden = old || accuracy > CODE_ACCURACY_M;
+}
+
 async function sendLink() {
   const page = location.origin + location.pathname.replace(/index\.html$/, '');
-  const url = makeLink({ ...sharing, note: $('share-note').value.trim() }, page);
+  const url = makeLink({ ...sharing, note: cleanText($('share-note').value, 100) }, page);
   if (navigator.share) {
     try {
       await navigator.share({ text: "Here's where I am. Tap to find me:", url });
@@ -228,14 +254,16 @@ async function sendLink() {
     await navigator.clipboard.writeText(url);
     setText('share-link', 'Link copied. Paste it in a message');
   } catch {
-    showMessage("Couldn't open sharing", 'Read out the code instead.');
+    showMessage("Couldn't open sharing", $('share-code-box').hidden ? 'Your browser blocked it. Try again.' : 'Read out the code instead.');
   }
 }
 
 $('send').onclick = sendMyLocation;
 $('share-link').onclick = sendLink;
+$('share-again').onclick = shareWhereIAm;
+$('share-note').oninput = () => setText('share-link', 'Send link');
 $('send-from-map').onclick = sendMyLocation;
-$('share-done').onclick = finishSharing;
+$('share-done').onclick = () => finishSharing();
 
 // ---------- Getting a friend's location ----------
 
@@ -259,8 +287,10 @@ const clearLink = () => history.replaceState(null, '', location.pathname + locat
 $('received-go').onclick = () => {
   compass.start(); // must happen directly in this tap, for iPhone permission
   clearLink();
-  saveFriendSpot(received);
+  const stored = saveFriendSpot(received);
   startFinding(received, 'friend');
+  keepMaps();
+  if (!stored) showMessage('Keep this page open', "Your phone wouldn't store this spot, so it will be lost if you close Ping.");
 };
 $('received-no').onclick = () => { clearLink(); showStart(); };
 
@@ -275,17 +305,32 @@ function openLink() {
       `Sent ${timeAgo(savedAt)}, accurate to about ${formatMetres(accuracy)}.${old}`);
     return true;
   }
-  clearLink();
-  showStart();
+  showStart({ explaining: true });
   if (link.problem === 'unknown') {
-    showMessage('This link needs a newer Ping', 'Close Ping, open the link again, and it should work.');
+    showMessage('This link needs a newer Ping', 'Tap OK, wait a few seconds, then open the link again.');
+    // Leave the link in place until then, so an update can open it.
+    afterMessage = () => {
+      if (updateReady) location.reload();
+      else clearLink();
+    };
   } else {
+    clearLink();
     showMessage("This link doesn't work", 'Part of it may be missing. Ask your friend to send it again.');
   }
   return true;
 }
 // A link tapped while Ping is already open: start afresh from it.
-addEventListener('hashchange', () => { if (readLink(location.hash)) location.reload(); });
+addEventListener('hashchange', () => {
+  if (!readLink(location.hash)) return;
+  if ($('note-editor').open) saveNote();
+  if (isEverythingStored()) {
+    location.reload();
+    return;
+  }
+  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+  endFinding();
+  openLink();
+});
 
 $('enter-code').onclick = () => {
   $('code').value = '';
@@ -308,7 +353,7 @@ async function useCode() {
     // A rough idea of where we are is enough to make sense of a code.
     const here = await readPosition('Looking up the code…', { goodEnoughM: 300, settleMs: 4000 });
     if (here.accuracy > 1000) {
-      showStart();
+      showStart({ explaining: true });
       showMessage('Need a better location',
         "Codes need your phone's exact location. Turn on Precise Location for your browser, or ask for a link instead.", 'location');
       return;
@@ -317,12 +362,12 @@ async function useCode() {
     const distance = distanceBetween(here, spot);
     const check = distance > CODE_RANGE_M
       ? 'Codes only work within about 4 km, so this may be wrong. Ask for a link instead.'
-      : 'If that sounds wrong, check the code.';
+      : 'If that sounds wrong, check the code. Codes only work within about 4 km.';
     showReceived(spot, 'Is this the place?',
       `About ${formatMetres(distance)} ${directionWord(bearingBetween(here, spot))} of you. ${check}`);
   } catch (error) {
     if (!error?.problem) throw error;
-    showStart();
+    showStart({ explaining: error.problem !== 'cancelled' });
     explainNoPosition("Can't use the code yet", error.problem);
   }
 }
@@ -353,7 +398,7 @@ function editNote() {
 }
 function saveNote() {
   const spot = currentSpot();
-  spot.note = $('note').value.trim();
+  spot.note = cleanText($('note').value, 200);
   $('note-editor').close();
   showNote(spot);
   if (!saveSpot(spot)) {
@@ -392,15 +437,14 @@ function startFinding(spot, kind = 'mine') {
   setText('back', kind === 'mine' ? "I'm back" : 'Found them');
   $('directions').href = directionsUrl(spot);
   showScreen('finding');
+  followLocation(); // before the map, which matters less
+  compass.start(); // on iPhone this may answer 'needs-tap'
   if (map === undefined) {
     map = createMap($('map'), (moved) => { $('recentre').hidden = !moved; });
   }
   map?.setSpotLabel(kind === 'mine' ? 'Your spot' : 'Friend');
   map?.setCovered(coveredByCard());
   map?.show(spot, null);
-  keepMapAround(spot); // does nothing if it's already kept
-  followLocation();
-  compass.start(); // on iPhone this may answer 'needs-tap'
   keepScreenOn();
   requestDraw();
 }
@@ -567,8 +611,16 @@ $('back').onclick = () => {
   $('confirm-back').showModal();
 };
 $('go-home').onclick = stopFinding;
-$('to-my-spot').onclick = () => { compass.start(); startFinding(loadSpot()); };
-$('to-friend').onclick = () => { compass.start(); startFinding(loadFriendSpot(), 'friend'); };
+function goTo(spot, kind) {
+  if (!spot) { // cleared in another tab
+    showStart();
+    return;
+  }
+  compass.start();
+  startFinding(spot, kind);
+}
+$('to-my-spot').onclick = () => goTo(loadSpot(), 'mine');
+$('to-friend').onclick = () => goTo(loadFriendSpot(), 'friend');
 $('back-no').onclick = () => $('confirm-back').close();
 $('back-yes').onclick = () => {
   if (finding.kind === 'mine') clearSpot(finding.spot);
@@ -636,16 +688,29 @@ async function keepScreenOn() {
     if (!finding) screenLock?.release(); // they left while we were asking
   } catch { /* e.g. battery saver; the app still works */ }
 }
-document.addEventListener('visibilitychange', () => { keepScreenOn(); requestDraw(); });
+document.addEventListener('visibilitychange', () => { keepScreenOn(); requestDraw(); checkSharing(); });
 
-setInterval(requestDraw, 5000); // keeps "Saved 5 minutes ago" up to date
+setInterval(() => { requestDraw(); checkSharing(); }, 5000); // keeps "Saved 5 minutes ago" up to date
+
+// Keep the map around each saved spot. If some of it fails, try again later.
+const keptAround = new Set();
+async function keepMaps() {
+  if (online === false || document.visibilityState !== 'visible') return;
+  for (const spot of [loadSpot(), loadFriendSpot()]) {
+    const key = spot && `${spot.lat},${spot.lng}`;
+    if (!key || keptAround.has(key)) continue;
+    keptAround.add(key);
+    if (!(await keepMapAround(spot).catch(() => false))) keptAround.delete(key);
+  }
+}
+setInterval(keepMaps, 30000);
 
 watchConnection((working) => {
   online = working;
   $('no-signal').hidden = online;
   if (!online) return;
   map?.retryGaps();
-  if (finding) keepMapAround(finding.spot);
+  keepMaps();
 });
 $('no-signal').onclick = () => showMessage(
   'No internet right now',
@@ -665,7 +730,8 @@ if ('serviceWorker' in navigator) {
     if (!updating || updateReady) return;
     updateReady = true;
     const justOpened = !touched && Date.now() - opened < 20000;
-    if (justOpened && isEverythingStored()) location.reload();
+    const explaining = $('message').open && !location.hash;
+    if (justOpened && !explaining && isEverythingStored()) location.reload();
   });
   navigator.serviceWorker.register('./sw.js').then((registration) => {
     // Home Screen apps can stay open for days, so look again when they return.
@@ -678,9 +744,13 @@ if ('serviceWorker' in navigator) {
 
 // ---------- Start ----------
 
-onSpotChangedElsewhere((spot) => {
+onSpotChangedElsewhere((kind, spot) => {
   // Don't interrupt sending, receiving or following a friend.
   const atStart = document.body.dataset.showing === 'start';
+  if (kind === 'friend') {
+    if (atStart) showStart();
+    return;
+  }
   if (finding?.kind !== 'mine' && !atStart) return;
   if (spot) startFinding(spot);
   else stopFinding();

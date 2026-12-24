@@ -117,6 +117,15 @@ test('links carry a spot safely', async () => {
   assert.equal(readLink(`#spot=1,51.5,0,5,abc,${'x'.repeat(5000)}`, now).spot.note.length, 200);
 });
 
+test('text keeps emoji but loses invisible tricks', async () => {
+  const { cleanText } = await import('../js/storage.js');
+  assert.equal(cleanText('  By the 👨‍👩‍👧 tent 🏴󠁧󠁢󠁥󠁮󠁧󠁿  ', 200), 'By the 👨‍👩‍👧 tent 🏴󠁧󠁢󠁥󠁮󠁧󠁿');
+  assert.equal(cleanText('a\u202eb\u200bc\u0007d\ne', 200), 'abc d\ne');
+  assert.equal(cleanText('\u200b\u200d\u2066 ', 200), '');
+  assert.equal(cleanText('ab🎪', 3), 'ab');
+  assert.equal(cleanText('خيمة زرقاء', 200), 'خيمة زرقاء');
+});
+
 test('keeps the right map squares around a spot', async () => {
   const { tilesAround } = await import('../js/tiles.js');
   assert.deepEqual(tilesAround({ lat: 51.5, lng: -0.12 }, 0), [[14, 8186, 5448]]);

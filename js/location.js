@@ -6,6 +6,8 @@
 const GPS_OPTIONS = { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 };
 const RESTART_AFTER_MS = 20000;
 const OLD_FIX_MS = 10000;
+const FIRST_OLD_MS = 30000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const SECOND_LOOK_MS = 2500;
 const numberOrNull = (n) => (Number.isFinite(n) ? n : null);
 
@@ -29,6 +31,8 @@ export function watchLocation({ onReading, onProblem }) {
   let watchId = null;
   let lastActivity = 0;
   let denied = false;
+  let newest = -Infinity; // the phone's own time for the newest reading
+  let first = true;
 
   const start = () => {
     if (watchId !== null) navigator.geolocation.clearWatch(watchId);
@@ -37,11 +41,18 @@ export function watchLocation({ onReading, onProblem }) {
       ({ coords, timestamp }) => {
         lastActivity = Date.now();
         denied = false;
+        if (timestamp < newest - OLD_FIX_MS) return; // older than one we've had
+        newest = Math.max(newest, timestamp);
+        // The first reading after opening Ping can be an old one, so believe its
+        // date. Later ones are new whatever the date says: clocks can disagree.
+        const age = Date.now() - timestamp;
+        const isOld = first && age > FIRST_OLD_MS && age < DAY_MS;
+        first = false;
         onReading({
           lat: coords.latitude,
           lng: coords.longitude,
           accuracy: coords.accuracy,
-          at: Date.now(),
+          at: isOld ? timestamp : Date.now(),
           fixedAt: timestamp,
           course: numberOrNull(coords.heading),
           speed: numberOrNull(coords.speed),
@@ -56,7 +67,9 @@ export function watchLocation({ onReading, onProblem }) {
   };
 
   const onVisible = () => {
-    if (document.visibilityState === 'visible') start();
+    if (document.visibilityState !== 'visible') return;
+    first = true;
+    start();
   };
   const timer = setInterval(() => {
     const quiet = Date.now() - lastActivity > RESTART_AFTER_MS;

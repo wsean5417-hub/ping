@@ -12,7 +12,7 @@
 import { validSpot } from './storage.js';
 
 export const CODE_RANGE_M = 4000;
-const CODE_ACCURACY_M = 10;
+export const CODE_ACCURACY_M = 50; // worse than this and we don't offer a code
 const BLOCK = 1000;
 const ROW_DEG = 0.00009; // about 10 m
 const ROWS = 180 / ROW_DEG;
@@ -46,7 +46,7 @@ export function readCode(code, here, now = Date.now()) {
   const lng = ((((column + 0.5) / columns) % 1) + 1) % 1 * 360 - 180;
   return {
     lat: (row + 0.5) * ROW_DEG - 90, lng,
-    accuracy: CODE_ACCURACY_M, savedAt: now, note: '', via: 'code',
+    accuracy: 20, savedAt: now, note: '', via: 'code',
   };
 }
 

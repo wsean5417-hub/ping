@@ -3,7 +3,7 @@
 //
 // IMPORTANT: after changing ANY file, increase VERSION by one. Phones keep
 // using the old copy until this number changes.
-const VERSION = 14;
+const VERSION = 15;
 
 const APP_CACHE = `ping-app-${VERSION}`;
 const APP_FILES = [

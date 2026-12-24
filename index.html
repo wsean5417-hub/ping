@@ -99,9 +99,10 @@
       <div id="share-sheet" class="sheet">
         <h1 tabindex="-1">Send your location</h1>
         <p id="share-accuracy" class="quiet"></p>
-        <input id="share-note" type="text" maxlength="100" autocomplete="off" aria-label="Add a message" placeholder="Add a message, like what you're next to">
+        <input id="share-note" type="text" maxlength="100" autocomplete="off" aria-label="Add a message" placeholder="Message, e.g. by the tent">
         <button id="share-link" class="big primary">Send link</button>
-        <div class="code">
+        <button id="share-again" class="big primary" hidden>Find me again</button>
+        <div id="share-code-box" class="code">
           <p>Or read out this code</p>
           <strong id="share-code"></strong>
           <p class="quiet">They open Ping and tap <b>Enter a code</b>. Works within 4 km. Doesn't include your message.</p>
@@ -235,7 +236,7 @@
       <p>Tap <b>Send my location</b>, then send the link in any messaging app. Your friend taps it and gets an arrow to you. On the map screen, the button is called <b>Send</b>.</p>
       <p><b>No internet?</b> Read out the 6-number code. It works if you're both within about 4 km and your friend has opened Ping before.</p>
       <p>It shows where you were when you sent it. If you move, send it again.</p>
-      <p>Anyone with the link can see that place, and you can't take it back. The note on your own saved spot is never sent.</p>
+      <p>Anyone with the link can see that place, and you can't take it back. The note on your own saved spot is never sent. A link you're sent can stay in your browser's history.</p>
     </details>
     <details id="help-offline">
       <summary>Using Ping without signal</summary>

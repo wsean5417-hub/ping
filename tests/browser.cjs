@@ -48,6 +48,7 @@ const until = async (what, fn, ms = 9000) => {
     const state = { tiles: 0, down: false };
     await ctx.route('https://tiles.openfreemap.org/**', async (route) => {
       if (state.down) return route.abort();
+      if (state.broken) return route.fulfill({ status: 503, body: 'busy', headers: { 'access-control-allow-origin': '*' } });
       const where = route.request().url();
       if (where.includes('/planet/')) state.tiles++;
       let body = where.includes('/planet/') ? tile : Buffer.alloc(0);
@@ -269,6 +270,91 @@ const until = async (what, fn, ms = 9000) => {
     await ctx.close();
   });
 
+  // ---------- Second review: graphics loss, stale sharing, two tabs, map gaps ----------
+  const savedSpot = "if (!localStorage.getItem('ping.spot.v1')) localStorage.setItem('ping.spot.v1', JSON.stringify({ lat: 51.5, lng: -0.12, accuracy: 6, savedAt: Date.now() }));";
+  scenarios.push(async () => {
+    const { ctx, page, text, seen, state } = await phone('Pixel 7', { init: savedSpot });
+    await ctx.setGeolocation(north(200));
+    await until('map drawn before losing graphics', () => mapDrawn(page));
+    const graphics = (action) => page.evaluate((a) => {
+      window.lose ??= document.querySelector('#map canvas').getContext('webgl2').getExtension('WEBGL_lose_context');
+      window.lose[a]();
+    }, action);
+    await graphics('loseContext');
+    await page.click('#go-home');
+    await page.click('#to-my-spot');
+    await ctx.setGeolocation(north(180));
+    await until('guides without graphics', async () => (await text('distance')) === '180 m');
+    await graphics('restoreContext');
+    await until('map comes back', () => mapDrawn(page));
+
+    await page.click('#send-from-map');
+    await until('fresh code offered', () => seen('share-code'));
+    await page.fill('#share-note', 'Gate 4');
+    await page.evaluate(() => { window.skew += 10 * 60000; });
+    await until('old code is withdrawn', async () => !(await seen('share-code')) && !(await seen('share-link')) && (await text('share-accuracy')).includes('10 minutes ago'));
+    await page.click('#share-again');
+    await until('a new one keeps the message', async () => (await seen('share-code')) && (await page.inputValue('#share-note')) === 'Gate 4');
+    await page.evaluate(() => { navigator.share = undefined; navigator.clipboard.writeText = async (t) => { window.copied = t; }; });
+    await page.click('#share-link');
+    await until('copies if there is no share menu', async () => (await text('share-link')).startsWith('Link copied'));
+    await page.fill('#share-note', 'Gate 5');
+    assert.equal(await text('share-link'), 'Send link', 'editing means it must be copied again');
+    await page.click('#share-done');
+    await until('back to guiding', () => seen('distance'));
+    await ctx.setGeolocation(north(180, 4000));
+    await page.click('#send-from-map');
+    await until('rough location gets no code', async () => (await seen('share-link')) && !(await seen('share-code')) && (await text('share-accuracy')).includes('Precise Location'), 14000);
+
+    // Another tab clears a friend's spot while this one offers it.
+    await page.evaluate(() => localStorage.setItem('ping.friend.v1', JSON.stringify({ lat: 51.5, lng: -0.13, accuracy: 6, savedAt: Date.now(), via: 'link' })));
+    await page.reload();
+    await until('offers both', () => seen('to-friend'));
+    const tab = await ctx.newPage();
+    await tab.goto(url);
+    await tab.evaluate(() => localStorage.removeItem('ping.friend.v1'));
+    await until('the other tab notices', async () => !(await seen('to-friend')));
+    await tab.close();
+    assert.ok(state.tiles > 0);
+    await ctx.close();
+  });
+  scenarios.push(async () => {
+    const { ctx, page, seen, state } = await phone('Pixel 7', {});
+    const kept = (which) => page.evaluate(async (w) =>
+      (await (await caches.open('ping-map-v1')).keys()).filter((k) => k.url.includes(w)).length, which);
+    await until('ready', () => seen('offline-ready'));
+    state.broken = true;
+    await page.click('#remember');
+    await until('saved while the map service is down', () => seen('guide-me'));
+    await page.waitForTimeout(1000);
+    assert.equal(await kept('/planet/'), 0, 'error pages are not kept as map');
+    state.broken = false;
+    await until('tries again by itself', async () => (await kept('/14/')) >= 4, 40000);
+    await page.evaluate(async () => {
+      const cache = await caches.open('ping-map-v1');
+      for (let i = 0; i < 230; i++) await cache.put(`https://tiles.openfreemap.org/planet/latest/9/${i}/1.pbf`, new Response('x', { headers: { 'x-saved-at': '1' } }));
+    });
+    await ctx.setGeolocation(north(9000));
+    await page.click('#guide-me');
+    await until('old map pieces are cleared out', async () => (await kept('/planet/')) <= 200, 15000);
+    await ctx.close();
+  });
+  scenarios.push(async () => { // the phone hands over an hour-old position while guiding
+    const { ctx, page, text, seen } = await phone('Pixel 7', {
+      init: savedSpot + `navigator.geolocation.watchPosition = (ok) => {
+        const fix = (lat, ago) => ok({ timestamp: Date.now() - ago, coords: { latitude: lat, longitude: -0.12, accuracy: 4, heading: null, speed: null } });
+        setTimeout(() => fix(51.5, 3600000), 100);
+        window.fresh = () => { fix(51.51, 0); fix(51.5, 3600000); };
+        return 1;
+      };`,
+    });
+    await until('old position is called old', async () => (await text('gps-note')).includes('Waiting for GPS'));
+    assert.equal(await seen('near'), false);
+    await page.evaluate(() => window.fresh());
+    await until('and never replaces a new one', async () => (await text('distance')) === '1,110 m');
+    await ctx.close();
+  });
+
   // ---------- A new version is published ----------
   scenarios.push(async () => {
     const site = { bump: 0 };
@@ -299,8 +385,20 @@ const until = async (what, fn, ms = 9000) => {
     });
     await page.waitForTimeout(500);
     assert.ok(await page.evaluate(() => window.sameVisit), 'not interrupted while guiding');
+    // A message must survive, even with an update waiting.
+    await ctx.clearPermissions();
+    await page.click('#send-from-map');
+    await until('explains although an update is waiting', async () => (await text('message-text')).includes("isn't allowed"));
+    assert.ok(await page.evaluate(() => window.sameVisit));
+    await page.click('#message-ok');
     await page.click('#go-home');
     await until('switches on the way to the main screen', async () => (await page.evaluate(() => !window.sameVisit)) && (await seen('to-my-spot')));
+    // A link from a newer version is kept until the update has arrived.
+    await page.evaluate(() => { location.hash = '#live=1,abc'; });
+    await until('newer link explained', async () => (await text('message-title')).includes('newer Ping'));
+    assert.equal(await page.evaluate(() => location.hash), '#live=1,abc');
+    await page.click('#message-ok');
+    await until('then cleared', async () => (await page.evaluate(() => location.hash)) === '');
     assert.ok(state.tiles > 0);
     await ctx.close();
     other.closeAllConnections();

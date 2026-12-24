@@ -78,9 +78,11 @@ export function tilesAround({ lat, lng }, metres, z = MAX_ZOOM) {
 /**
  * Keeps the map around a spot, so it's there on the way back without signal.
  * About 1 km around it in detail, and a few wider views for zooming out.
+ * Returns false if some of it couldn't be fetched.
  */
 export async function keepMapAround(spot) {
   const metres = navigator.connection?.saveData ? 0 : 1000;
   const wanted = [MAX_ZOOM, 13, 12, 11, 10, 8].flatMap((z) => tilesAround(spot, metres, z));
-  await Promise.allSettled(wanted.map(([z, x, y]) => get(tileUrl(z, x, y), FRESH_MS)));
+  const results = await Promise.allSettled(wanted.map(([z, x, y]) => get(tileUrl(z, x, y), FRESH_MS)));
+  return results.every((one) => one.status === 'fulfilled');
 }

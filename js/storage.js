@@ -8,7 +8,17 @@ const KEEP_LAST_MS = 24 * 60 * 60 * 1000;
 
 const isNumber = (n) => typeof n === 'number' && Number.isFinite(n);
 
-const cleanText = (t, max) => (typeof t === 'string' ? t.trim().slice(0, max) : '');
+/** Typed text, minus invisible characters that could garble or hide things. */
+export function cleanText(t, max) {
+  if (typeof t !== 'string') return '';
+  const text = t
+    .replace(/(?!\n)\p{Cc}/gu, ' ')
+    // Joiners and flag tags are invisible too, but emoji need them.
+    .replace(/(?![\u200d\u{e0020}-\u{e007f}])\p{Cf}/gu, '')
+    .trim().slice(0, max)
+    .replace(/\p{Cs}/gu, ''); // half an emoji, if the limit cut one in two
+  return /[^\s\p{Cf}\p{Mn}]/u.test(text) ? text : '';
+}
 
 /**
  * A spot is { lat, lng, accuracy, savedAt, note }. The note is text the
@@ -72,9 +82,12 @@ export function clearFriendSpot() {
 /** Clears the spot, keeping a copy for a day in case it was a mistake. */
 export function clearSpot(spot) {
   memory.delete(KEY);
+  const last = { spot, clearedAt: Date.now() };
   try {
-    if (spot) localStorage.setItem(LAST_KEY, JSON.stringify({ spot, clearedAt: Date.now() }));
-  } catch { /* no room for a copy */ }
+    localStorage.setItem(LAST_KEY, JSON.stringify(last));
+  } catch {
+    memory.set(LAST_KEY, last);
+  }
   try {
     localStorage.removeItem(KEY);
   } catch { /* nothing stored, nothing to clear */ }
@@ -83,7 +96,7 @@ export function clearSpot(spot) {
 /** The spot cleared within the last day, or null. Older ones are deleted. */
 export function loadLastSpot() {
   try {
-    const last = JSON.parse(localStorage.getItem(LAST_KEY));
+    const last = memory.get(LAST_KEY) ?? JSON.parse(localStorage.getItem(LAST_KEY));
     if (!last) return null;
     const age = Date.now() - last.clearedAt;
     if (age >= 0 && age < KEEP_LAST_MS) return validSpot(last.spot);
@@ -93,14 +106,16 @@ export function loadLastSpot() {
 }
 
 export function forgetLastSpot() {
+  memory.delete(LAST_KEY);
   try {
     localStorage.removeItem(LAST_KEY);
   } catch { /* nothing stored */ }
 }
 
-/** Runs the callback if your own spot changes in another tab. */
+/** Runs the callback if a spot changes in another tab. */
 export function onSpotChangedElsewhere(callback) {
   addEventListener('storage', (e) => {
-    if (e.key === KEY || e.key === null) callback(loadSpot());
+    if (e.key === KEY || e.key === null) callback('mine', loadSpot());
+    if (e.key === FRIEND_KEY) callback('friend', loadFriendSpot());
   });
 }

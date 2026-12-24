@@ -41,6 +41,11 @@ function drawMap(container, spot, options) {
   }
 }
 
+/** Phones can take the map's graphics away. That must never stop the arrow. */
+const neverFail = (actions) => Object.fromEntries(Object.entries(actions).map(([name, action]) => [
+  name, (...values) => { try { action(...values); } catch { /* the map catches up when it's back */ } },
+]));
+
 /** A labelled dot. The label must be our own words, never someone's note. */
 function pin(className) {
   const holder = document.createElement('div');
@@ -61,7 +66,7 @@ function pin(className) {
 export function createBackdrop(container) {
   let map;
   const marker = pin('pin-spot');
-  return {
+  return neverFail({
     /** covered: pixels hidden at the bottom, so the spot sits above them. */
     showSpot(spot, covered, label) {
       map ??= drawMap(container, spot, { interactive: false });
@@ -71,7 +76,7 @@ export function createBackdrop(container) {
       marker.moveTo(map, spot);
       map.easeTo({ center: [spot.lng, spot.lat], zoom: CLOSE_ZOOM, offset: [0, -covered / 2], duration: 0 });
     },
-  };
+  });
 }
 
 /** The circle showing how exact GPS is, as a 64-sided shape. */
@@ -117,7 +122,8 @@ export function createMap(container, onMoved = () => {}) {
     map.on('zoomstart', byHand);
     container.addEventListener('wheel', () => setMoved(true), { passive: true });
     map.on('resize', () => { if (!resizing && !userMoved) fit(); });
-    map.on('style.load', () => {
+    map.on('webglcontextlost', () => { ready = false; });
+    map.on('style.load', () => { // also when the graphics come back
       map.addSource('gps', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({ id: 'gps', type: 'fill', source: 'gps', paint: { 'fill-color': '#1f6fe0', 'fill-opacity': 0.16 } });
       map.addLayer({ id: 'gps-edge', type: 'line', source: 'gps', paint: { 'line-color': '#1f6fe0', 'line-width': 1.5 } });
@@ -161,7 +167,7 @@ export function createMap(container, onMoved = () => {}) {
     map.fitBounds(bounds, { padding: clearArea(), maxZoom: CLOSE_ZOOM, duration: 0 });
   }
 
-  return {
+  return neverFail({
     show(nextSpot, nextHere) {
       const spotChanged = nextSpot !== spot;
       const hereAppeared = !here && nextHere;
@@ -205,5 +211,5 @@ export function createMap(container, onMoved = () => {}) {
       map.hasGaps = false;
       map.refreshTiles('osm');
     },
-  };
+  });
 }
