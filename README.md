@@ -36,10 +36,11 @@ in `ping-places-v1` in both `sw.js` and `js/places.js`).
 
 ## Adding "send my location" later
 
-A spot is just `{ lat, lng, accuracy, savedAt }`. `startFinding(spot)` in
+A spot is just `{ lat, lng, accuracy, savedAt, floor, note }`. `startFinding(spot)` in
 `js/app.js` works with any spot, so one read from a link or fetched with a code
 can use the same screen. Pass it through `validSpot()` from `js/storage.js`
-first, because links can contain anything.
+first, because links can contain anything. Notes may hold access codes, so
+leave `note` out of anything shared unless the person chooses to include it.
 
 ## Tests
 

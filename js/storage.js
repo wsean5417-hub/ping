@@ -4,12 +4,17 @@ const KEY = 'ping.spot.v1';
 
 const isNumber = (n) => typeof n === 'number' && Number.isFinite(n);
 
-/** A spot is { lat, lng, accuracy, savedAt }. Returns null if it isn't one. */
+const cleanText = (t, max) => (typeof t === 'string' ? t.trim().slice(0, max) : '');
+
+/**
+ * A spot is { lat, lng, accuracy, savedAt, floor, note }. Floor and note are
+ * text the person typed, and may be empty. Returns null if it isn't a spot.
+ */
 export function validSpot(s) {
   if (!s || !isNumber(s.lat) || !isNumber(s.lng)) return null;
   if (Math.abs(s.lat) > 90 || Math.abs(s.lng) > 180) return null;
   if (!isNumber(s.accuracy) || s.accuracy < 0 || !isNumber(s.savedAt)) return null;
-  return s;
+  return { ...s, floor: cleanText(s.floor, 20), note: cleanText(s.note, 200) };
 }
 
 export function loadSpot() {

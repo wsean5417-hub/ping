@@ -1,7 +1,7 @@
 // Ties everything together: which screen is showing and what it says.
 import {
   bearingBetween, directionWord, distanceBetween, errorRange,
-  formatMetres, proximity, timeAgo, turnWords, wrap180,
+  floorLabel, formatMetres, goToFloor, proximity, timeAgo, turnWords, wrap180,
 } from './geo.js';
 import { clearSpot, loadSpot, onSpotChangedElsewhere, saveSpot } from './storage.js';
 import { takeBestReading, watchLocation } from './location.js';
@@ -44,6 +44,7 @@ async function showStart() {
   place = next;
   $('picture').style.backgroundImage = `url("${pictureUrl(place)}")`;
   setText('place', `Just for show: ${place.name}`);
+  $('place').style.setProperty('--letters', $('place').textContent.length);
   $('place').classList.add('ready');
   keepPicture(place);
 }
@@ -88,7 +89,11 @@ async function rememberThisSpot() {
       onProgress: (r) =>
         setText('saving-progress', `Stand still. Accurate to about ${formatMetres(r.accuracy)} so far.`),
     });
-    const spot = { lat: best.lat, lng: best.lng, accuracy: best.accuracy, savedAt: Date.now() };
+    const before = loadSpot(); // "Try again" keeps the note already written
+    const spot = {
+      lat: best.lat, lng: best.lng, accuracy: best.accuracy, savedAt: Date.now(),
+      floor: before?.floor ?? '', note: before?.note ?? '',
+    };
     const stored = saveSpot(spot);
     showSaved(spot, stored);
   } catch (error) {
@@ -120,6 +125,7 @@ function showSaved(spot, stored) {
   }
   setText('saved-advice', advice);
   $('save-again').hidden = !poor;
+  showNote(spot);
   showScreen('saved');
   showSpotBehind(spot, $('saved-sheet').offsetHeight + 40);
 }
@@ -132,8 +138,46 @@ $('guide-me').onclick = () => {
   startFinding(justSaved);
 };
 
+// ---------- Floor and note ----------
+
+function showNote({ floor, note }) {
+  const text = [floor && floorLabel(floor), note].filter(Boolean).join(' · ');
+  setText('saved-note', text || 'Add a floor or note');
+  setText('spot-note-text', text);
+  for (const id of ['saved-note', 'spot-note']) {
+    if (text) $(id).setAttribute('aria-label', `${text}. Tap to change.`);
+    else $(id).removeAttribute('aria-label');
+  }
+  $('spot-note').hidden = !text;
+  $('add-note').hidden = Boolean(text) || !finding;
+  setText('near-floor', floor ? goToFloor(floor) : '');
+  $('near-floor').hidden = !floor;
+}
+
+const currentSpot = () => finding?.spot ?? justSaved;
+
+function editNote() {
+  $('floor').value = currentSpot().floor;
+  $('note').value = currentSpot().note;
+  $('note-editor').showModal();
+}
+function saveNote() {
+  const spot = currentSpot();
+  spot.floor = $('floor').value.trim();
+  spot.note = $('note').value.trim();
+  $('note-editor').close();
+  showNote(spot);
+  if (!saveSpot(spot)) {
+    showMessage('Note not stored', "Your phone wouldn't store this. Keep this page open so you don't lose it.");
+  }
+}
+for (const id of ['saved-note', 'spot-note', 'add-note']) $(id).onclick = editNote;
+$('note-save').onclick = saveNote;
+$('note-cancel').onclick = () => $('note-editor').close();
+$('floor').onkeydown = (e) => { if (e.key === 'Enter') $('note').focus(); };
+
 // ---------- Finding the way back ----------
-// startFinding() accepts any { lat, lng, accuracy, savedAt }. A spot sent by
+// startFinding() accepts any spot (see validSpot in storage.js). A spot sent by
 // a friend could be passed in here later without changing anything below.
 
 let finding = null; // { spot, stop, here, problem, near }
@@ -153,6 +197,7 @@ const compass = createCompass({
 function startFinding(spot) {
   finding?.stop();
   finding = { spot, stop: () => {}, here: null, problem: null, near: false };
+  showNote(spot);
   showScreen('finding');
   if (map === undefined) {
     map = createMap($('map'), (moved) => { $('recentre').hidden = !moved; });
@@ -189,6 +234,9 @@ function followLocation() {
 function stopFinding() {
   finding?.stop();
   finding = null;
+  justSaved = null;
+  $('add-note').hidden = true;
+  $('note-editor').close();
   $('confirm-back').close();
   showStart();
 }

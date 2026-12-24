@@ -90,6 +90,13 @@ const until = async (what, fn, ms = 9000) => {
     }), 'saved spot is visible above the card');
     await page.waitForTimeout(500);
     await shot('2-saved');
+    await page.click('#saved-note');
+    await page.fill('#floor', '3');
+    await page.fill('#note', 'Door code 4821 <b>');
+    await shot('2.2-note');
+    await page.click('#note-save');
+    await until('saved screen shows the note', async () => (await text('saved-note')) === 'Floor 3 · Door code 4821 <b>');
+    await shot('2.4-noted');
     await ctx.setGeolocation(north(200));
     await page.click('#guide-me');
     await turnAndroid(page, 0);
@@ -110,6 +117,8 @@ const until = async (what, fn, ms = 9000) => {
     await until('no-signal symbol appears', () => seen('no-signal'));
     await page.reload();
     await until('reopens offline with spot remembered', () => seen('distance'));
+    assert.equal(await text('spot-note'), 'Floor 3 · Door code 4821 <b>');
+    assert.equal(await seen('add-note'), false);
     await turnAndroid(page, 180);
     await ctx.setGeolocation(north(150));
     await until('distance updates offline', async () => (await text('distance')) === '150 m');
@@ -140,6 +149,7 @@ const until = async (what, fn, ms = 9000) => {
 
     await ctx.setGeolocation(north(5));
     await until('says nearly there', async () => (await text('near')).includes('nearly there, look around'));
+    assert.ok((await text('near')).includes('Go to floor 3'));
     await shot('7-near');
     await ctx.setGeolocation(north(60, 120));
     await until('poor GPS makes no nearly-there claim', async () =>
@@ -169,7 +179,24 @@ const until = async (what, fn, ms = 9000) => {
     await until('shows progress while saving', async () => (await text('saving-progress')).includes('65 m so far'));
     await shot('1.5-saving');
     await until('poor reading offers Try again', () => seen('save-again'), 12000);
-    await shot('9-poor');
+    assert.equal(await text('saved-note'), 'Add a floor or note'); // the old note is gone
+    await page.click('#saved-note');
+    await page.fill('#note', 'Bay 12');
+    await page.click('#note-save');
+    await ctx.setGeolocation(SPOT);
+    await page.click('#save-again');
+    await until('Try again keeps the note', async () => (await text('saved-accuracy')) === '4 m' && (await text('saved-note')) === 'Bay 12');
+    await ctx.setGeolocation({ ...SPOT, accuracy: 65 });
+    await page.click('#guide-me');
+    await page.click('#spot-note');
+    await page.fill('#note', 'long note '.repeat(20));
+    await page.click('#note-save');
+    await until('a long note stays small', () => page.evaluate(() => document.querySelector('#spot-note').offsetHeight < 80));
+    await page.click('#spot-note');
+    assert.equal((await page.inputValue('#note')).length, 199); // nothing lost
+    await page.fill('#note', '');
+    await page.click('#note-save');
+    await until('empty note leaves just the pencil', async () => (await seen('add-note')) && !(await seen('spot-note')));
     await ctx.close();
   });
 
@@ -252,6 +279,20 @@ const until = async (what, fn, ms = 9000) => {
       page.evaluate(() => document.documentElement.scrollHeight <= innerHeight));
     await page.waitForTimeout(600);
     await shot('15-small-start');
+    const names = [...fs.readFileSync(path.join(ROOT, 'js/places.js'), 'utf8').matchAll(/name: '([^']+)'/g)].map((m) => m[1]);
+    for (const width of [320, 375, 430]) {
+      await page.setViewportSize({ width, height: 640 });
+      const bad = await page.evaluate((list) => list.filter((n) => {
+        const el = document.querySelector('#place');
+        el.textContent = `Just for show: ${n}`;
+        el.style.setProperty('--letters', el.textContent.length);
+        return el.scrollWidth > el.clientWidth || el.offsetHeight > 30 || el.offsetWidth > innerWidth - 38;
+      }), names);
+      assert.deepEqual(bad, [], `place names fit on one line at ${width}px`);
+    }
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.evaluate(() => { const el = document.querySelector('#place'); el.textContent = 'Just for show: Transamerica Pyramid, San Francisco'; el.style.setProperty('--letters', el.textContent.length); });
+    await shot('16-long-label');
     await ctx.close();
   });
 

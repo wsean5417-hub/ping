@@ -40,6 +40,24 @@ test('wording', () => {
   assert.equal(geo.formatMetres(1238), '1,240 m');
 });
 
+test('floors read naturally', () => {
+  assert.equal(geo.floorLabel('3'), 'Floor 3');
+  assert.equal(geo.floorLabel('b2'), 'Floor B2');
+  assert.equal(geo.floorLabel('Rooftop'), 'Rooftop');
+  assert.equal(geo.goToFloor('-1'), 'Go to floor -1');
+  assert.equal(geo.goToFloor('Level 4 blue'), 'Go to level 4 blue');
+  assert.equal(geo.goToFloor('Rooftop'), 'Go to Rooftop');
+});
+
+test('spots saved before notes existed still work', async () => {
+  const { validSpot } = await import('../js/storage.js');
+  const old = { lat: 1, lng: 2, accuracy: 3, savedAt: 4 };
+  assert.deepEqual(validSpot(old), { ...old, floor: '', note: '' });
+  assert.equal(validSpot({ ...old, note: { bad: 1 } }).note, '');
+  assert.equal(validSpot({ ...old, note: 'x'.repeat(999) }).note.length, 200);
+  assert.equal(validSpot({ ...old, lat: 'x' }), null);
+});
+
 test('Android heading: flat, tilted, rolled, upright and sideways', () => {
   close(headingFromAngles(0, 0, 0), 0, 0.01);
   close(headingFromAngles(270, 0, 0), 90, 0.01); // alpha counts anticlockwise
