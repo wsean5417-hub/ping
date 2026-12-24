@@ -1,19 +1,20 @@
 // Ties everything together: which screen is showing and what it says.
 import {
   bearingBetween, directionWord, distanceBetween, errorRange,
-  formatMetres, proximity, timeAgo, turnWords, wrap180,
+  formatMetres, middleOf, proximity, timeAgo, turnWords, wrap180,
 } from './geo.js';
 import {
   cleanText, clearFriendSpot, clearSpot, forgetLastSpot, loadFriendSpot, loadLastSpot, loadSpot,
-  isEverythingStored, isSpotStored, onSpotChangedElsewhere, saveFriendSpot, saveSpot,
+  isEverythingStored, isSpotStored, loadName, onSpotChangedElsewhere, saveFriendSpot, saveName, saveSpot,
 } from './storage.js';
 import { CODE_ACCURACY_M, CODE_RANGE_M, cleanCode, makeCode, makeLink, readCode, readLink } from './share.js';
 import { LIVE_SERVICE, liveLink } from './live.js';
-import { createMeetup } from './meetup.js';
+import { createMeetup, previewShare } from './meetup.js';
+import { sendStops, stopsWaiting } from './stops.js';
 import { createArrowCheck } from './arrowcheck.js';
 import { takeBestReading, watchLocation } from './location.js';
 import { createCompass } from './compass.js';
-import { createBackdrop, createMap } from './map.js';
+import { createBackdrop, createMap, createPicker } from './map.js';
 import { keepMapAround } from './tiles.js';
 import { keepPicture, nextPlace, pictureUrl } from './places.js';
 import { watchConnection } from './net.js';
@@ -25,6 +26,7 @@ const WEAK_GPS_M = 50;
 const STALE_MS = 30000;
 const SHARE_FRESH_MS = 3 * 60000;
 const LIVE_NOW_MS = 50000;
+const THERE_M = 25;
 const OLD_SHARE_MS = 30 * 60000;
 
 const $ = (id) => document.getElementById(id);
@@ -87,7 +89,8 @@ async function showStart({ explaining = false } = {}) {
 function nameFriendButton() {
   const friend = loadFriendSpot();
   if (!friend) return;
-  if (friend.via === 'live') setText('to-friend', friend.ended ? "Friend's last place" : `Friend, ${friendAge(friend)}`);
+  if (friend.via === 'meet') setText('to-friend', 'Go to meeting point');
+  else if (friend.via === 'live') setText('to-friend', friend.ended ? `${friend.name || 'Friend'}, last place` : `${friend.name || 'Friend'}, ${friendAge(friend)}`);
   else setText('to-friend', `Friend's spot, ${friend.via === 'code' ? '' : 'sent '}${timeAgo(friend.savedAt)}`);
 }
 
@@ -206,7 +209,10 @@ let resume = null; // what they were being guided to, to go back to afterwards
 
 function finishSharing(options) {
   sharing = null;
-  if (resume) startFinding(resume.spot, resume.kind);
+  // Where they were going may have changed since: a new meeting point, say.
+  let spot = resume?.spot;
+  if (resume?.kind === 'friend') spot = (spot.room && spot.room === meetup.room && meetup.target) || loadFriendSpot();
+  if (spot) startFinding(spot, resume.kind);
   else showStart(options);
 }
 
@@ -244,7 +250,7 @@ function checkSharing() {
   else if (accuracy > ROUGH_M) about = ROUGH_ADVICE;
   else if (accuracy > POOR_ACCURACY_M) about += '. For better, move into the open and start again';
   setText('share-accuracy', about);
-  $('share-live').hidden = !LIVE_SERVICE || meetup.active;
+  $('share-live').hidden = !LIVE_SERVICE || meetup.sharing;
   $('share-link').hidden = old;
   $('share-again').hidden = !old;
   $('share-code-box').hidden = old || accuracy > CODE_ACCURACY_M;
@@ -286,6 +292,7 @@ $('share-done').onclick = () => finishSharing();
 // ---------- Live sharing ----------
 // meetup.js does the work. This is what it looks like.
 
+const isLiveShowing = () => ['live', 'pick'].includes(document.body.dataset.showing);
 let starting = null; // waiting for the service to answer
 
 const meetup = createMeetup({
@@ -295,41 +302,90 @@ const meetup = createMeetup({
       starting = null;
       showLive();
     }
+    // Stopped, or another tab has taken over: leave the screens about sharing.
+    if (isLiveShowing() && !meetup.sharing) {
+      closePicker();
+      finishSharing();
+    }
     showLiveState();
     keepScreenOn();
   },
-  onFriend(spot) {
-    if (received?.live) showReceivedLive(spot);
-    if (loadFriendSpot()?.room !== spot.room) return; // not accepted yet
-    saveFriendSpot(spot);
-    if (finding?.spot.room !== spot.room) return;
-    finding.spot = spot;
-    $('directions').href = directionsUrl(spot);
-    showNote(spot);
-    map?.show(spot, finding.here);
-    requestDraw();
+  onTarget: followTarget,
+  onLeft(person) {
+    if (finding?.spot.id !== person.id) return;
+    showMessage(`${person.name || 'Your friend'} stopped sharing`, 'Your arrow points to where they were last.');
   },
-  onEnd(why, wasSharing) {
+  onEnd(why, wasSharing, room) {
+    if (starting) {
+      stopWaiting();
+      showMessage("Couldn't start sharing", 'Try again, or send your location once instead.');
+      return;
+    }
+    if (why === 'no-room-to-share') {
+      showMessage("You can't share back", '6 people are sharing already. You can still follow along.');
+      return;
+    }
     const friend = loadFriendSpot();
-    if (friend?.via === 'live') {
+    if (friend?.room === room) {
       const last = { ...friend, ended: true };
       saveFriendSpot(last);
-      if (finding?.spot.via === 'live') finding.spot = last;
+      if (finding?.spot.room === room) {
+        finding.spot = last;
+        map?.showOthers([]);
+      }
       requestDraw();
     }
-    if (received?.live) {
-      setText('received-about', why === 'full' ? 'Too many people are following already.' : 'This live share has ended. Ask your friend to share again.');
-      $('received-go').hidden = true;
-    }
     if (!wasSharing) return;
-    if (document.body.dataset.showing === 'live') finishSharing({ explaining: true });
-    showMessage('Live sharing has ended', 'Your friend can no longer see where you are.');
+    closePicker();
+    if (isLiveShowing()) finishSharing({ explaining: true });
+    showMessage('Live sharing has ended', `${why === 'ended' || why === 'time' ? 'Nobody can see where you are any more.' : 'Ping is no longer sending where you are.'}${friend?.via === 'meet' ? ' Ping can still guide you to the meeting point.' : ''}`);
   },
 });
 
+/** What to call someone, for people who gave no name too. */
+function nameOf(person) {
+  if (person.name) return person.name;
+  const number = meetup.people.filter((p) => !p.name).findIndex((p) => p.id === person.id);
+  return number > 0 ? `Friend ${number + 1}` : 'Friend';
+}
+const isLiveNow = (person) => Date.now() - person.savedAt < LIVE_NOW_MS;
+
+/** Point the arrow at the meeting point, or whoever we're following. */
+function followTarget() {
+  const target = meetup.target;
+  if (!target || loadFriendSpot()?.room !== target.room) return; // not accepted yet
+  saveFriendSpot(target);
+  if (finding?.spot.room !== target.room) return;
+  const before = finding.spot;
+  finding.spot = target;
+  if (before.id !== target.id) {
+    aimAt(target);
+    keepMaps();
+    if (target.via === 'meet') {
+      showMessage('Meeting point chosen', `${meetup.ownerName || 'Your friend'} picked a place to meet. Your arrow now points there.`);
+    } else if (before.via === 'meet') {
+      showMessage('No meeting point now', `Your arrow points to ${target.name || 'your friend'} again.`);
+    }
+  }
+  $('directions').href = directionsUrl(target);
+  showNote(target);
+  map?.show(target, finding.here);
+  showOthers();
+  requestDraw();
+}
+
+function showOthers() {
+  if (!finding) return;
+  const inShare = finding.spot.room && finding.spot.room === meetup.room;
+  map?.showOthers(!inShare ? [] : meetup.people
+    .filter((p) => p.id !== finding.spot.id)
+    .map((p) => ({ id: p.id, lat: p.lat, lng: p.lng, label: nameOf(p), faded: !isLiveNow(p) })));
+}
+
 const canShareBack = () => meetup.active && !meetup.owner && !meetup.sharing && finding?.spot.room === meetup.room;
-const endsWords = () => {
-  const minutes = Math.max(1, Math.ceil((meetup.endsAt - Date.now()) / 60000));
+const endsWords = () => timeLeft(meetup.endsAt);
+const timeLeft = (endsAt) => {
+  const minutes = Math.max(1, Math.ceil((endsAt - Date.now()) / 60000));
   if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'}`;
   const hours = Math.floor(minutes / 60);
   return `${hours} hour${hours === 1 ? '' : 's'}${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
@@ -343,19 +399,127 @@ function showLiveState() {
   if (showing === 'start') nameFriendButton();
   if (showing !== 'live' || !meetup.sharing) return;
   setText('live-title', meetup.owner ? "You're sharing live" : "You're sharing back");
-  setText('live-about', meetup.connected
-    ? `${meetup.friend ? 'Your friend is sharing too. ' : ''}Ends in ${endsWords()}.`
-    : 'No connection. Your friend sees where you were last. Trying again…');
-  $('live-friend').hidden = !meetup.friend;
-  $('live-link').hidden = !meetup.owner;
-  $('live-link').classList.toggle('primary', !meetup.friend);
+  let about = `${sharingToo()}Ends in ${endsWords()}.`;
+  if (!meetup.connected) about = 'No connection. Others see where you were last. Trying again…';
+  else if (meetup.gpsProblem === 'denied') about = "Others can't see you: Ping isn't allowed to see your location. Tap ? for help.";
+  else if (!meetup.here) about = 'Finding where you are…';
+  setText('live-about', about);
+  const { meet, people, owner } = meetup;
+  $('live-go').hidden = !meet;
+  $('live-meet').hidden = !owner;
+  setText('live-meet', meet ? 'Change meeting point' : 'Choose a meeting point');
+  $('live-link').hidden = !owner;
+  $('live-link').classList.toggle('primary', !meet && !people.length);
+  listPeople(people, meet);
 }
 
-$('share-live').onclick = () => { $('live-note').value = $('share-note').value; showScreen('live-setup'); };
+function sharingToo() {
+  const { length } = meetup.people;
+  if (!length) return '';
+  return length === 1 ? `${nameOf(meetup.people[0])} is sharing too. ` : `${length} others are sharing too. `;
+}
+
+/** With a meeting point: how far each person has to go. Without: who to go to. */
+function listPeople(people, meet) {
+  const list = $('live-people');
+  list.hidden = !people.length;
+  // Only rebuild when it must change, so a tap or screen reader isn't interrupted.
+  const kind = JSON.stringify([Boolean(meet), people.map((p) => p.id)]);
+  if (list.dataset.kind !== kind) {
+    list.dataset.kind = kind;
+    list.replaceChildren(...people.map(({ id }) => {
+      const row = document.createElement('li');
+      if (!meet) {
+        const button = document.createElement('button');
+        button.onclick = () => guideToPerson(id);
+        row.append(button);
+      }
+      return row;
+    }));
+  }
+  people.forEach((p, i) => {
+    const row = list.children[i];
+    let text = `Guide me to ${nameOf(p)}`;
+    if (meet) {
+      const left = distanceBetween(p, meet);
+      text = `${nameOf(p)}: ${left < THERE_M ? 'there' : `${formatMetres(left)} to go`}${isLiveNow(p) ? '' : `, last seen ${timeAgo(p.savedAt)}`}`;
+    }
+    const holder = meet ? row : row.firstChild;
+    if (holder.textContent !== text) holder.textContent = text;
+  });
+}
+
+function guideToPerson(id) {
+  compass.start(); // must happen directly in this tap, for iPhone permission
+  meetup.followPerson(id);
+  goToTarget();
+}
+function goToTarget() {
+  const { target } = meetup;
+  if (!target) return;
+  saveFriendSpot(target);
+  startFinding(target, 'friend');
+  keepMaps();
+}
+$('live-go').onclick = () => { compass.start(); goToTarget(); };
+
+// Choosing a meeting point
+let picker = null;
+let middle = null;
+
+$('live-meet').onclick = () => {
+  const { people, meet } = meetup;
+  const me = meetup.here;
+  const everyone = [...people, ...(me ? [me] : [])];
+  const start = meet ?? me ?? people[0];
+  if (!start) {
+    showMessage('Still finding you', 'Wait a few seconds, then try again.');
+    return;
+  }
+  showScreen('pick');
+  picker = createPicker($('pick-map'), start, [
+    ...people.map((p) => ({ label: nameOf(p), lat: p.lat, lng: p.lng })),
+    ...(me ? [{ label: 'You', lat: me.lat, lng: me.lng, me: true }] : []),
+  ]);
+  if (!picker) {
+    showLive();
+    showMessage("Can't choose a place", "This phone can't show the map.");
+    return;
+  }
+  middle = everyone.length > 1 ? middleOf(everyone) : null;
+  $('pick-me').hidden = !me;
+  $('pick-middle').hidden = !middle;
+  $('pick-remove').hidden = !meet;
+};
+function closePicker() {
+  picker?.close();
+  picker = null;
+}
+$('pick-me').onclick = () => { if (meetup.here) picker.goTo(meetup.here); };
+$('pick-middle').onclick = () => picker.goTo(middle);
+$('pick-cancel').onclick = () => { closePicker(); showLive(); };
+$('pick-go').onclick = () => {
+  compass.start(); // must happen directly in this tap, for iPhone permission
+  const place = picker.centre();
+  closePicker();
+  meetup.setMeet(place);
+  goToTarget();
+};
+$('pick-remove').onclick = () => {
+  closePicker();
+  meetup.setMeet(null);
+  if (meetup.target) saveFriendSpot(meetup.target);
+  else clearFriendSpot();
+  resume = null;
+  showLive();
+};
+
+$('share-live').onclick = () => { $('live-note').value = $('share-note').value; $('live-name').value = loadName(); showScreen('live-setup'); };
 $('live-cancel').onclick = () => {
-  if (starting) meetup.quit();
-  clearTimeout(starting);
-  starting = null;
+  if (starting) {
+    stopWaiting();
+    meetup.quit();
+  }
   finishSharing();
 };
 $('live-start').onclick = async () => {
@@ -363,13 +527,19 @@ $('live-start').onclick = async () => {
   $('live-start').disabled = true;
   setText('live-start', 'Starting…');
   starting = setTimeout(() => {
-    starting = null;
+    stopWaiting();
     meetup.quit();
-    readyToStart();
     showMessage("Couldn't start sharing", 'Live sharing needs internet. Try again, or send your location once instead.');
   }, 12000);
-  await meetup.share(Number(document.querySelector('[name="minutes"]:checked').value), $('live-note').value);
+  const name = cleanText($('live-name').value, 20);
+  saveName(name);
+  await meetup.share(Number(document.querySelector('[name="minutes"]:checked').value), $('live-note').value, name);
 };
+function stopWaiting() {
+  clearTimeout(starting);
+  starting = null;
+  readyToStart();
+}
 function readyToStart() {
   $('live-start').disabled = false;
   setText('live-start', 'Start sharing');
@@ -386,25 +556,35 @@ function showLive() {
 }
 $('live-pill').onclick = () => { if (!finding) resume = null; showLive(); };
 $('live-close').onclick = () => finishSharing();
-$('live-stop').onclick = () => { meetup.stopSharing(); finishSharing(); };
-$('live-link').onclick = () => shareUrl(liveLink(meetup.invitation, thisPage()), 'Follow me live. Tap to find me:', 'live-link');
-$('live-friend').onclick = () => {
-  compass.start(); // must happen directly in this tap, for iPhone permission
-  saveFriendSpot(meetup.friend);
-  startFinding(meetup.friend, 'friend');
-};
+$('live-stop').onclick = () => { meetup.stopSharing(); checkStopped(); };
+
+/** Say so if stopping hasn't got through. stops.js keeps trying. */
+function checkStopped() {
+  setTimeout(() => {
+    if (!stopsWaiting()) return;
+    showMessage('Stopped on this phone', "There's no connection, so others still see the last place you were. That clears once Ping is open with internet again.");
+  }, 4000);
+}
+$('live-link').onclick = () => shareUrl(liveLink(meetup.invitation, thisPage()), meetup.meet ? "Let's meet here. Tap for your own arrow:" : 'Follow me live. Tap to find me:', 'live-link');
 
 function askToShareBack() {
-  setText('share-back-text', `Your friend will see you move while Ping is open, until you stop or for ${endsWords()}. So will anyone else sharing with this link.`);
+  setText('share-back-text', `Everyone with this link will see you move while Ping is open, until you stop or for ${endsWords()}.`);
+  $('share-back-name').value = loadName();
   $('share-back').showModal();
 }
 $('share-back-no').onclick = () => $('share-back').close();
-$('share-back-yes').onclick = () => { $('share-back').close(); meetup.shareBack(); };
+$('share-back-yes').onclick = () => { 
+  const name = cleanText($('share-back-name').value, 20);
+  saveName(name);
+  $('share-back').close();
+  meetup.shareBack(name);
+};
 
 // ---------- Getting a friend's location ----------
 
 function friendAge(spot) {
   const ago = timeAgo(spot.savedAt);
+  if (spot.via === 'meet') return spot.ended ? 'meeting point, live sharing has ended' : 'meeting point';
   if (spot.via !== 'live') return `${spot.via === 'code' ? 'code entered' : 'sent'} ${ago}`;
   if (spot.ended) return `sharing ended, last seen ${ago}`;
   return Date.now() - spot.savedAt < LIVE_NOW_MS ? 'live now' : `last seen ${ago}`;
@@ -412,6 +592,7 @@ function friendAge(spot) {
 
 let received = null;
 function showReceived(spot, title, about) {
+  received?.preview?.close();
   received = spot;
   $('received-go').hidden = false;
   $('received-go').disabled = false;
@@ -425,49 +606,69 @@ function showReceived(spot, title, about) {
   showSpotBehind(spot, $('received-sheet').offsetHeight + 40, 'Friend');
 }
 
-/** A live link: connect first, so they can see who and where before accepting. */
+/** A live link: look first, so they can see who and where before accepting. */
 function openLive(invitation) {
   if (meetup.room === invitation.room && meetup.owner) { // their own link
     clearLink();
     showLive();
     return;
   }
-  received = { live: invitation };
+  received?.preview?.close();
+  received = { live: invitation, stopsMine: meetup.sharing && meetup.room !== invitation.room };
+  const current = received;
   setText('received-title', 'A friend is sharing their live location');
   $('received-note').hidden = true;
-  $('received-replaces').hidden = !loadFriendSpot();
+  $('received-replaces').hidden = !loadFriendSpot() || loadFriendSpot().room === invitation.room;
   $('received-go').hidden = false;
-  const busy = meetup.sharing && meetup.room !== invitation.room;
-  $('received-go').disabled = !busy;
-  setText('received-go', busy ? 'Stop mine and open this' : 'Guide me there');
-  setText('received-about', busy ? "You're sharing live yourself. Opening this will stop it." : 'Finding them…');
+  $('received-go').disabled = true;
+  setText('received-go', received.stopsMine ? 'Stop sharing mine and go' : 'Guide me there');
+  setText('received-about', 'Finding them…');
   showScreen('received');
-  if (busy) return;
-  meetup.follow(invitation);
-  if (meetup.friend) showReceivedLive(meetup.friend);
+  setTimeout(() => {
+    if (received === current && !current.preview.target) setText('received-about', "Can't find them yet. Check you have internet, and that your friend has Ping open.");
+  }, 12000);
+  current.preview = previewShare(invitation, {
+    onChange: showReceivedLive,
+    onEnd(why) {
+      if (received !== current) return;
+      setText('received-about', why === 'full' ? 'Too many people are following already.' : 'This live share has ended. Ask your friend to share again.');
+      $('received-go').hidden = true;
+      if (why !== 'full' && loadFriendSpot()?.room === invitation.room) saveFriendSpot({ ...loadFriendSpot(), ended: true });
+    },
+  });
 }
 
-function showReceivedLive(spot) {
-  if (document.body.dataset.showing !== 'received') return;
-  const first = $('received-go').disabled;
+function showReceivedLive() {
+  const target = received?.preview?.target;
+  if (!target || $('received-go').hidden) return;
+  const { group, endsAt } = received.preview;
+  const meeting = target.via === 'meet';
   $('received-go').disabled = false;
-  setText('received-note', `“${spot.note}”`);
-  $('received-note').hidden = !spot.note;
-  setText('received-about', `${friendAge(spot)[0].toUpperCase()}${friendAge(spot).slice(1)}, for another ${endsWords()}.`);
-  if (first) showSpotBehind(spot, $('received-sheet').offsetHeight + 40, 'Friend');
+  const name = group.ownerName || 'A friend';
+  setText('received-title', meeting ? `${name} picked a place to meet` : `${name} is sharing their live location`);
+  setText('received-note', `“${target.note}”`);
+  $('received-note').hidden = !target.note;
+  const age = friendAge(target);
+  const what = meeting ? "You'll get your own arrow there. Live" : `${age[0].toUpperCase()}${age.slice(1)},`;
+  const warning = received.stopsMine ? " You're sharing live yourself, and this will stop that." : '';
+  setText('received-about', `${what} for another ${timeLeft(endsAt)}.${warning}`);
+  if (received.shown === target.id) return;
+  received.shown = target.id;
+  showSpotBehind(target, $('received-sheet').offsetHeight + 40, meeting ? 'Meet here' : group.ownerName || 'Friend');
 }
 
 // Take the spot out of the address, so reloading doesn't bring it back.
 const clearLink = () => history.replaceState(null, '', location.pathname + location.search);
 
 $('received-go').onclick = () => {
-  if (received.live && !meetup.friend) { // they agreed to stop their own share
-    meetup.quit();
-    openLive(received.live);
-    return;
-  }
   compass.start(); // must happen directly in this tap, for iPhone permission
-  if (received.live) received = meetup.friend;
+  if (received.live) {
+    const { live, preview, stopsMine } = received;
+    preview.close();
+    meetup.follow(live, preview);
+    received = meetup.target ?? preview.target;
+    if (stopsMine) checkStopped();
+  }
   clearLink();
   const stored = saveFriendSpot(received);
   startFinding(received, 'friend');
@@ -476,8 +677,7 @@ $('received-go').onclick = () => {
   if (!stored) showMessage('Keep this page open', "Your phone wouldn't store this spot, so it will be lost if you close Ping.");
 };
 $('received-no').onclick = () => {
-  // Following only starts for good once they accept.
-  if (received.live && !meetup.sharing && loadFriendSpot()?.room !== meetup.room) meetup.quit();
+  received.preview?.close();
   received = null;
   clearLink();
   showStart();
@@ -627,7 +827,6 @@ function startFinding(spot, kind = 'mine') {
   finding?.stop();
   finding = { kind, spot, stop: () => {}, here: null, problem: null, near: false, arrowCheck: createArrowCheck() };
   showNote(spot);
-  setText('back', kind === 'mine' ? "I'm back" : 'Found them');
   $('directions').href = directionsUrl(spot);
   showScreen('finding');
   followLocation(); // before the map, which matters less
@@ -635,12 +834,22 @@ function startFinding(spot, kind = 'mine') {
   if (map === undefined) {
     map = createMap($('map'), (moved) => { $('recentre').hidden = !moved; });
   }
-  map?.startOver();
-  map?.setSpotLabel(kind === 'mine' ? 'Your spot' : 'Friend');
+  aimAt(spot);
   map?.setCovered(coveredByCard());
   map?.show(spot, null);
+  showOthers();
   keepScreenOn();
   requestDraw();
+}
+
+/** Words and map framing for somewhere new. */
+function aimAt(spot) {
+  const mine = finding.kind === 'mine';
+  const meeting = spot.via === 'meet';
+  finding.near = false;
+  setText('back', mine ? "I'm back" : meeting ? 'Finish' : 'Found them');
+  map?.startOver();
+  map?.setSpotLabel(mine ? 'Your spot' : meeting ? 'Meet here' : spot.name || 'Friend');
 }
 
 function followLocation() {
@@ -732,7 +941,7 @@ function draw() {
 function gpsNote(here, place, range) {
   const age = Date.now() - here.at;
   if (age > STALE_MS) return `Waiting for GPS. This is from ${timeAgo(here.at)}.`;
-  if (place === 'vague') return `${finding.kind === 'mine' ? 'Your spot is' : 'They are'} within about ${formatMetres(range)}. GPS can't be more exact here.`;
+  if (place === 'vague') return `${finding.kind === 'mine' ? 'Your spot is' : finding.spot.via === 'meet' ? "It's" : 'They are'} within about ${formatMetres(range)}. GPS can't be more exact here.`;
   if (here.accuracy > WEAK_GPS_M) return `GPS is weak: could be ${formatMetres(here.accuracy)} out`;
   return `GPS within ${formatMetres(here.accuracy)}`;
 }
@@ -796,15 +1005,29 @@ $('find-retry').onclick = () => { followLocation(); requestDraw(); };
 $('find-how').onclick = () => openHelp('location');
 
 $('back').onclick = () => {
-  const mine = finding.kind === 'mine';
-  const live = finding.spot.via === 'live' && !finding.spot.ended;
-  setText('confirm-title', mine ? 'Are you back?' : 'Found them?');
-  setText('confirm-text', mine
-    ? 'This clears your spot and note. You can bring them back for the next 24 hours.'
-    : live
-      ? `This stops following them${meetup.sharing ? ', and stops sharing your location' : ''}. Your own spot isn't affected.`
-      : "This clears the spot your friend sent. Your own spot isn't affected.");
-  setText('back-yes', mine ? "Yes, I'm back" : 'Yes, found them');
+  const { kind, spot } = finding;
+  let title = 'Found them?';
+  let text = "This clears the spot your friend sent. Your own spot isn't affected.";
+  let yes = 'Yes, found them';
+  if (kind === 'mine') {
+    title = 'Are you back?';
+    text = 'This clears your spot and note. You can bring them back for the next 24 hours.';
+    yes = "Yes, I'm back";
+  } else if (spot.room) {
+    const meeting = spot.via === 'meet';
+    const live = spot.room === meetup.room;
+    if (meeting) {
+      title = 'Finished?';
+      yes = 'Yes, finish';
+    }
+    text = `This stops guiding you ${meeting ? 'to the meeting point' : 'to them'}.`;
+    if (live && meetup.owner && meetup.sharing) {
+      text += ` It also ends live sharing for everyone.${meeting ? " They keep the meeting point. If you're waiting for others, leave Ping open instead." : ''}`;
+    } else if (live && meetup.sharing) text += ' It also stops sharing your location.';
+  }
+  setText('confirm-title', title);
+  setText('confirm-text', text);
+  setText('back-yes', yes);
   $('confirm-back').showModal();
 };
 $('go-home').onclick = stopFinding;
@@ -822,7 +1045,10 @@ $('back-no').onclick = () => $('confirm-back').close();
 $('back-yes').onclick = () => {
   if (finding.kind === 'mine') clearSpot(finding.spot);
   else {
-    if (finding.spot.room && finding.spot.room === meetup.room) meetup.quit();
+    if (finding.spot.room && finding.spot.room === meetup.room) {
+      if (meetup.sharing) checkStopped();
+      meetup.quit();
+    }
     clearFriendSpot();
   }
   stopFinding();
@@ -896,7 +1122,7 @@ function letScreenSleep() {
 }
 document.addEventListener('visibilitychange', () => { keepScreenOn(); requestDraw(); checkSharing(); });
 
-setInterval(() => { requestDraw(); checkSharing(); showLiveState(); }, 5000); // keeps "Saved 5 minutes ago" up to date
+setInterval(() => { requestDraw(); checkSharing(); showLiveState(); showOthers(); showReceivedLive(); }, 5000); // keeps "Saved 5 minutes ago" up to date
 
 // Keep the map around each saved spot. If some of it fails, try again later.
 const keptAround = new Set();
@@ -964,7 +1190,10 @@ onSpotChangedElsewhere((kind, spot) => {
 });
 
 loadLastSpot(); // deletes it if it's over a day old
-if (LIVE_SERVICE) meetup.resume();
+if (LIVE_SERVICE) {
+  meetup.resume();
+  sendStops();
+}
 $('help-live').hidden = !LIVE_SERVICE;
 if (!openLink()) {
   const mine = loadSpot();

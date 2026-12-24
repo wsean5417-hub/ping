@@ -10,29 +10,34 @@ import { cleanText, validSpot } from './storage.js';
 // It must also be listed after connect-src at the top of index.html.
 export const LIVE_SERVICE = 'wss://ping-live.wsean5417.workers.dev';
 
+export const MEET_ACCURACY_M = 5; // a place picked on the map
 const PING_MS = 20000;
 const SILENT_MS = 45000;
-const MAX_NOTE_BYTES = 240; // the service only passes on short messages
+// The service only passes on short messages.
+const MAX_NOTE_BYTES = 240;
+const MAX_NAME_BYTES = 60;
+const DAY_S = 24 * 60 * 60;
 
 const toText = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 const toBytes = (text) => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0));
 const randomText = (n) => toText(crypto.getRandomValues(new Uint8Array(n)));
 const utf8 = (text) => new TextEncoder().encode(text);
 
-export async function newShare(minutes, note) {
+export async function newShare(minutes, note, name = '') {
   const token = randomText(24);
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', utf8(token)));
   return {
     room: toText(hash.slice(0, 16)), key: randomText(16), token, owner: true, minutes,
-    note: shortNote(note), endsAt: Date.now() + minutes * 60000,
+    note: shorten(note, 100, MAX_NOTE_BYTES), name: shortName(name), meet: null, endsAt: Date.now() + minutes * 60000,
   };
 }
 export const newToken = () => randomText(24);
 export const liveLink = ({ room, key }, page) => `${page}#live=1,${room},${key}`;
 
-function shortNote(note) {
-  let text = cleanText(note, 100);
-  while (utf8(text).length > MAX_NOTE_BYTES) text = cleanText(text, text.length - 1);
+export const shortName = (name) => shorten(name, 20, MAX_NAME_BYTES);
+function shorten(words, letters, bytes) {
+  let text = cleanText(words, letters);
+  while (utf8(JSON.stringify(text)).length > bytes) text = cleanText(text, text.length - 1);
   return text;
 }
 
@@ -40,23 +45,34 @@ const readKey = (key) => crypto.subtle.importKey('raw', toBytes(key), 'AES-GCM',
 // Ties each position to its share and sender, so they can't be swapped around.
 const label = (room, id) => utf8(`ping-live-1|${room}|${id}`);
 
-export async function scramble(session, id, { lat, lng, accuracy }, note = '') {
+/**
+ * What's sent: where I am, my message and name, how many seconds old that is,
+ * and (from the owner only) where to meet.
+ */
+export async function scramble(session, id, { lat, lng, accuracy }, { note = '', name = '', age = 0, meet = null } = {}) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const text = JSON.stringify([Number(lat.toFixed(5)), Number(lng.toFixed(5)), Math.ceil(accuracy), note]);
+  const short = (n) => Number(n.toFixed(5));
+  const text = JSON.stringify([
+    short(lat), short(lng), Math.ceil(accuracy), note, name, Math.round(age), meet && [short(meet.lat), short(meet.lng)],
+  ]);
   const hidden = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv, additionalData: label(session.room, id) }, await readKey(session.key), utf8(text));
   return toText(new Uint8Array([...iv, ...new Uint8Array(hidden)]));
 }
 
-/** Returns a spot, or null if it wasn't scrambled with this key by this person. */
+/** Returns a spot, also with { name, meet }, or null if it wasn't scrambled with this key by this person. */
 export async function unscramble(session, id, data, savedAt) {
   try {
     const bytes = toBytes(data);
     const text = await crypto.subtle.decrypt(
       { name: 'AES-GCM', iv: bytes.slice(0, 12), additionalData: label(session.room, id) },
       await readKey(session.key), bytes.slice(12));
-    const [lat, lng, accuracy, note] = JSON.parse(new TextDecoder().decode(text));
-    return validSpot({ lat, lng, accuracy, savedAt, note });
+    const [lat, lng, accuracy, note, name, age, meet] = JSON.parse(new TextDecoder().decode(text));
+    const seconds = age > 0 ? Math.min(age, DAY_S) : 0;
+    return validSpot({
+      lat, lng, accuracy, note, savedAt: savedAt - seconds * 1000, name: cleanText(name, 20),
+      meet: Array.isArray(meet) ? validSpot({ lat: meet[0], lng: meet[1], accuracy: MEET_ACCURACY_M, savedAt }) : null,
+    });
   } catch {
     return null;
   }
@@ -66,9 +82,10 @@ export async function unscramble(session, id, data, savedAt) {
  * Stays connected to a share until close() is called or it ends, reconnecting
  * after lost signal. session.token: also share; without it, only watch.
  *   onStatus(connected)   onJoined(endsAt)   onPerson(id, owner, spot)
- *   onLeft(id)            onEnd('ended' | 'full' | 'failed')
+ *   onLeft(id)            onEnd('ended' | 'full' | 'failed' | 'replaced')
+ *   isAllowed()           false if we should no longer connect
  */
-export function connect(session, { onStatus, onJoined, onPerson, onLeft, onEnd }) {
+export function connect(session, { onStatus, onJoined, onPerson, onLeft, onEnd, isAllowed = () => true }) {
   let socket = null;
   let me = null;
   let joined = false;
@@ -83,6 +100,7 @@ export function connect(session, { onStatus, onJoined, onPerson, onLeft, onEnd }
     clearTimeout(retryTimer);
     drop();
     if (over) return;
+    if (!isAllowed()) { finish('replaced'); return; }
     heardAt = Date.now();
     const s = new WebSocket(`${LIVE_SERVICE}/v1/room/${session.room}`);
     socket = s;
@@ -101,7 +119,9 @@ export function connect(session, { onStatus, onJoined, onPerson, onLeft, onEnd }
       queue = queue.then(() => {
         if (s !== socket) return;
         if (code === 4404 || code === 4410) finish('ended');
-        else if (code === 4409) finish('full');
+        else if (code === 4412) finish('replaced');
+        // Once we've been let in, a full room is only full for now.
+        else if (code === 4409 && !(session.started && (!session.token || session.shared))) finish('full');
         else if (code === 4400) finish('failed');
         else retry();
       });
@@ -170,21 +190,14 @@ export function connect(session, { onStatus, onJoined, onPerson, onLeft, onEnd }
 
   return {
     /** Returns true if it was sent. */
-    async send(reading, note) {
+    async send(reading, extras) {
       if (!joined || !me) return false;
       const s = socket;
-      const data = await scramble(session, me, reading, note);
+      const data = await scramble(session, me, reading, extras);
       if (s !== socket || !joined) return false;
       s.send(JSON.stringify({ t: 'pos', data }));
       return true;
     },
-    /** Returns true if the service was told. */
-    stop() {
-      if (!joined || !me) return false;
-      socket.send(JSON.stringify({ t: 'stop' }));
-      return true;
-    },
-    reconnect: open,
     close,
   };
 }

@@ -127,14 +127,28 @@ test('live links and scrambled positions', async () => {
   assert.equal(readLink('#live=1,abc', 0, true).problem, 'broken');
   assert.equal(readLink(hash, 0, false).problem, 'unknown');
   const here = { lat: 51.512345, lng: -0.123456, accuracy: 4.2 };
-  const data = await scramble(share, 'me', here, share.note);
+  const extras = { note: share.note, name: 'Ann "A"', age: 90, meet: { lat: -51.512341, lng: -170.123456 } };
+  const data = await scramble(share, 'me', here, extras);
   assert.ok(data.length < 600, 'short enough for the service');
-  const spot = await unscramble(share, 'me', data, 5);
-  assert.deepEqual([spot.lat, spot.lng, spot.accuracy, spot.savedAt], [51.51235, -0.12346, 5, 5]);
+  const spot = await unscramble(share, 'me', data, 100000);
+  assert.deepEqual([spot.lat, spot.lng, spot.accuracy, spot.savedAt], [51.51235, -0.12346, 5, 10000]);
+  assert.deepEqual([spot.name, spot.meet.lat, spot.meet.lng], ['Ann "A"', -51.51234, -170.12346]);
+  const plain = await unscramble(share, 'me', await scramble(share, 'me', here), 5);
+  assert.deepEqual([plain.name, plain.meet, plain.note, plain.savedAt], ['', null, '', 5]);
+  // The longest anyone could type must still fit.
+  const long = await newShare(60, '"語'.repeat(50), '"語'.repeat(10));
+  const most = { note: long.note, name: long.name, age: 86400, meet: { lat: -51.51234, lng: -170.12346 } };
+  assert.ok((await scramble(long, 'me', { lat: -51.51234, lng: -170.12346, accuracy: 100000 }, most)).length <= 600);
   assert.equal(await unscramble(share, 'someone else', data, 5), null);
   const other = await newShare(60, '');
   assert.equal(await unscramble({ ...share, key: other.key }, 'me', data, 5), null);
   assert.equal(await unscramble(share, 'me', 'x'.repeat(80), 5), null);
+});
+
+test('the middle of a group', async () => {
+  const { middleOf } = await import('../js/geo.js');
+  assert.deepEqual(middleOf([{ lat: 10, lng: 20 }, { lat: 20, lng: 40 }]), { lat: 15, lng: 30 });
+  assert.equal(Math.abs(middleOf([{ lat: 0, lng: 179 }, { lat: 0, lng: -179 }]).lng), 180);
 });
 
 test('text keeps emoji but loses invisible tricks', async () => {

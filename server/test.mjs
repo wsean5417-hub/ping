@@ -89,6 +89,7 @@ test('a friend sees the owner move, and can share back', async () => {
   assert.equal(seen.owner, false);
   assert.equal(seen.id, back.joined.you);
   back.say({ t: 'stop' });
+  await back.next('stopped');
   assert.equal((await owner.next('left')).id, back.joined.you);
   assert.equal((await join(room)).joined.people.length, 1, 'nothing kept of someone who stopped');
 });
@@ -174,10 +175,13 @@ test('rubbish, floods and strangers are turned away', async () => {
 });
 
 test('a room has a size limit', async () => {
-  const { room } = await share();
+  const { room, token } = await share();
   const phones = [];
-  for (let i = 0; i < 11; i++) phones.push(await join(room));
-  assert.equal(await (await phone(room)).closed, 4409);
+  for (let i = 0; i < 12; i++) phones.push(await join(room));
+  const late = await phone(room);
+  late.say({ t: 'join' });
+  assert.equal(await late.closed, 4409);
+  await join(room, token); // but the owner can always get back in
   phones[0].close();
   await phones[0].closed;
   await wait(100);
@@ -191,4 +195,19 @@ test('a room has a size limit', async () => {
   const extra = await phone(crowd.room);
   extra.say({ t: 'join', token: newToken() });
   assert.equal(await extra.closed, 4409, 'six people sharing at most');
+});
+
+test('a phone that reconnects replaces its old connection, and a stop leaves nothing', async () => {
+  const { room, owner } = await share();
+  const token = newToken();
+  const old = await join(room, token);
+  old.say({ t: 'pos', data: scrambled() });
+  await owner.next('pos');
+  const again = await join(room, token);
+  assert.equal(again.joined.people.length, 1);
+  assert.equal(await old.closed, 4412);
+  again.say({ t: 'stop' });
+  await again.next('stopped');
+  await wait(300);
+  assert.equal((await join(room)).joined.people.length, 0);
 });

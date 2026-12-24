@@ -31,7 +31,8 @@ in `ping-places-v1` in both `sw.js` and `js/places.js`).
 | `js/storage.js` | Remembering your spot and a friend's |
 | `js/share.js` | Making and reading links and codes |
 | `js/live.js` | Live sharing: scrambling positions and the connection |
-| `js/meetup.js` | Live sharing: who is sharing, when to send, when it ends |
+| `js/meetup.js` | Live sharing: who is sharing, where to meet, when to send, when it ends |
+| `js/stops.js` | Makes sure "stop sharing" always gets through |
 | `js/map.js` | The map, its pins and what it follows |
 | `js/mapstyle.js` | The map's colours and lettering, day and night |
 | `js/tiles.js` | Fetching map data and keeping it for use without signal |
@@ -55,6 +56,9 @@ address is `LIVE_SERVICE` in `js/live.js`. The same address must be listed after
 `connect-src` at the top of `index.html`. Empty `LIVE_SERVICE` to turn live
 sharing off. A live link is `#live=1,<room>,<key>`. The key is never sent to the
 service, so it can't read positions. It only works while Ping is open on screen.
+
+The owner can choose a meeting point, which travels scrambled with their
+position; everyone's arrow then points there. Only one tab takes part at a time.
 
 ## Tests
 

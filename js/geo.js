@@ -82,3 +82,12 @@ export function timeAgo(then, now = Date.now()) {
   }
   return `${plural(Math.floor(hours / 24), 'day')} ago`;
 }
+
+/** The point in the middle of a few places that are near each other. */
+export function middleOf(places) {
+  const first = places[0].lng;
+  const mean = (values) => values.reduce((sum, v) => sum + v, 0) / values.length;
+  // Measured from the first, so it works across the 180° line.
+  const lng = first + mean(places.map((p) => wrap180(p.lng - first)));
+  return { lat: mean(places.map((p) => p.lat)), lng: wrap180(lng) };
+}

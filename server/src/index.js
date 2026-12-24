@@ -15,17 +15,19 @@
 // and are told:
 //   { t: 'joined', you, endsAt, now, people: [{ id, owner, data, at }] }
 //   { t: 'pos', id, owner, data, at }   { t: 'left', id }   { t: 'ended' }
+//   { t: 'stopped' }   your own stop has been done
 import { DurableObject } from 'cloudflare:workers';
 
 const MAX_MINUTES = 240;
-const MAX_PHONES = 12; // connected to one room
+const MAX_PHONES = 12; // in one room, besides its owner
+const MAX_SOCKETS = 40; // connected to one room, including any still joining
 const MAX_SHARERS = 6;
 const MAX_MESSAGE = 700; // characters
 const MIN_GAP_MS = 900; // between positions from one phone
 const JOIN_WITHIN_MS = 10000;
 
 // Why a connection was closed. Phones show their own words for these.
-const CLOSE = { bad: 4400, notFound: 4404, full: 4409, tooMany: 4429, ended: 4410 };
+const CLOSE = { bad: 4400, notFound: 4404, full: 4409, tooMany: 4429, ended: 4410, replaced: 4412 };
 
 const ROOM = /^\/v1\/room\/([A-Za-z0-9_-]{22})$/;
 const SECRET = /^[A-Za-z0-9_-]{22,64}$/;
@@ -33,7 +35,7 @@ const SECRET = /^[A-Za-z0-9_-]{22,64}$/;
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
-    if (pathname === '/') return new Response('Ping live sharing is running.');
+    if (pathname === '/') return new Response('Ping live sharing is running. Version 2.');
     const room = ROOM.exec(pathname)?.[1];
     if (!room) return new Response('Not found', { status: 404 });
     // Stops other websites using this service. Not a lock: the room id is.
@@ -83,7 +85,7 @@ export class Room extends DurableObject {
     const { 0: phone, 1: socket } = new WebSocketPair();
     this.ctx.acceptWebSocket(socket);
     socket.serializeAttachment({ since: now, room: ROOM.exec(new URL(request.url).pathname)[1] });
-    if (this.ctx.getWebSockets().length > MAX_PHONES) close(socket, CLOSE.full);
+    if (this.ctx.getWebSockets().length > MAX_SOCKETS) close(socket, CLOSE.full);
     return new Response(null, { status: 101, webSocket: phone });
   }
 
@@ -125,6 +127,15 @@ export class Room extends DurableObject {
       sharing.delete(id);
       if (sharing.size >= MAX_SHARERS) return close(socket, CLOSE.full);
     }
+    const known = id !== null && (id === name || people.has(id));
+    const others = this.sockets().filter(([, a]) => !a.owner && !(id && a.id === id));
+    if (!known && others.length >= MAX_PHONES) return close(socket, CLOSE.full);
+    // One connection each: a phone that lost signal leaves a dead one behind.
+    for (const [older, a] of this.sockets()) {
+      if (!id || a.id !== id) continue;
+      older.serializeAttachment({ id: null, owner: false, data: null, at: 0 }); // so closing it stores nothing
+      close(older, CLOSE.replaced);
+    }
     // Reconnecting: carry on from this person's last position.
     const last = id ? people.get(id) : null;
     socket.serializeAttachment({ id, owner: id === name, data: last?.data ?? null, at: last?.at ?? 0 });
@@ -145,6 +156,7 @@ export class Room extends DurableObject {
     for (const [other, a] of this.sockets()) {
       if (a.id === me.id) other.serializeAttachment({ id: null, owner: false, data: null, at: 0 }); // now only watching
     }
+    say(socket, { t: 'stopped' });
     this.tell({ t: 'left', id: me.id });
   }
 

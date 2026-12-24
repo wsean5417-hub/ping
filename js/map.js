@@ -46,17 +46,22 @@ const neverFail = (actions) => Object.fromEntries(Object.entries(actions).map(([
   name, (...values) => { try { action(...values); } catch { /* the map catches up when it's back */ } },
 ]));
 
-/** A labelled dot. The label must be our own words, never someone's note. */
+/** A labelled dot. */
 function pin(className) {
   const holder = document.createElement('div');
   const dot = document.createElement('div');
   const label = document.createElement('span');
   dot.className = className;
+  // Where to go must never be hidden by someone standing there.
+  holder.style.zIndex = { 'pin-other': 1, 'pin-spot': 2, 'pin-here': 3 }[className];
   dot.append(label);
   holder.append(dot);
   const marker = lib ? new lib.Marker({ element: holder }) : null;
   return {
-    setLabel(text) { label.textContent = text; },
+    setLabel(text) { // as plain text: it can be a name someone else typed
+      label.textContent = text;
+    },
+    setFaded(faded) { dot.classList.toggle('faded', faded); },
     moveTo(map, { lat, lng }) { marker.setLngLat([lng, lat]).addTo(map); },
     remove() { marker?.remove(); },
   };
@@ -107,6 +112,7 @@ export function createMap(container, onMoved = () => {}) {
   let userMoved = false;
   let newTarget = true; // guiding to somewhere different, not a friend moving
   let resizing = false;
+  const others = new Map(); // pins for other people, by id
   let covered = { top: 0, left: 0 }; // how much of each edge the card hides
 
   const setMoved = (moved) => {
@@ -196,6 +202,20 @@ export function createMap(container, onMoved = () => {}) {
       const tooSmall = pixels < 40 && map.getZoom() < CLOSE_ZOOM - 0.1;
       if (spotChanged || hereAppeared || !visible || tooSmall) fit();
     },
+    /** Everyone else sharing: [{ id, lat, lng, label, faded }] */
+    showOthers(list) {
+      if (!map) return;
+      for (const [id, dot] of others) {
+        if (!list.some((o) => o.id === id)) { dot.remove(); others.delete(id); }
+      }
+      for (const { id, label, faded, ...place } of list) {
+        if (!others.has(id)) others.set(id, pin('pin-other'));
+        const dot = others.get(id);
+        dot.setLabel(label);
+        dot.setFaded(faded);
+        dot.moveTo(map, place);
+      }
+    },
     recentre() {
       setMoved(false);
       fit();
@@ -216,4 +236,26 @@ export function createMap(container, onMoved = () => {}) {
       map.refreshTiles('osm');
     },
   });
+}
+
+/**
+ * A map to choose a place on: the place is whatever is in the middle.
+ * people: [{ label, lat, lng, me }]. Returns null if this phone can't draw maps.
+ */
+export function createPicker(container, centre, people) {
+  const map = drawMap(container, centre, { zoom: 15.5 });
+  if (!map) return null;
+  for (const { label, me, ...place } of people) {
+    const dot = pin(me ? 'pin-here' : 'pin-other');
+    dot.setLabel(label);
+    dot.moveTo(map, place);
+  }
+  return {
+    centre() {
+      const { lat, lng } = map.getCenter().wrap();
+      return { lat, lng };
+    },
+    goTo({ lat, lng }) { map.easeTo({ center: [lng, lat], duration: 300 }); },
+    close() { map.remove(); },
+  };
 }

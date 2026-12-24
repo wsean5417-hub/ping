@@ -126,21 +126,67 @@ const LIVE_KEY = 'ping.live.v1';
 const isCode = (t, length) => typeof t === 'string' && t.length === length && /^[A-Za-z0-9_-]+$/.test(t);
 
 export function loadLive() {
-  try {
-    const s = JSON.parse(localStorage.getItem(LIVE_KEY));
-    if (s && isCode(s.room, 22) && isCode(s.key, 22) && (!s.token || isCode(s.token, 32)) &&
-        isNumber(s.endsAt) && (s.endsAt === 0 || s.endsAt > Date.now())) return { ...s, note: cleanText(s.note, 100) };
-  } catch { /* unreadable, same as none */ }
-  clearLive();
+  const s = loadAny(LIVE_KEY);
+  if (s && isCode(s.room, 22) && isCode(s.key, 22) && (!s.token || isCode(s.token, 32)) &&
+      isNumber(s.endsAt) && (s.endsAt === 0 || s.endsAt > Date.now())) {
+    return { ...s, note: cleanText(s.note, 100), name: cleanText(s.name, 20), meet: validSpot(s.meet) };
+  }
   return null;
 }
-export function saveLive(session) {
-  try {
-    localStorage.setItem(LIVE_KEY, JSON.stringify(session));
-  } catch { /* it still works until Ping is closed */ }
+export const saveLive = (session) => saveAny(LIVE_KEY, session);
+export const clearLive = () => clearAny(LIVE_KEY);
+/** Runs the callback if a live share is started, changed or stopped in another tab. */
+export function onLiveChangedElsewhere(callback) {
+  addEventListener('storage', (e) => { if (e.key === LIVE_KEY || e.key === null) callback(); });
 }
-export function clearLive() {
+
+// Shares to stop, that the service hasn't confirmed yet: see js/stops.js.
+const STOPS_KEY = 'ping.stops.v1';
+export function loadStops() {
+  const stops = loadAny(STOPS_KEY);
+  if (!Array.isArray(stops)) return [];
+  return stops.filter((s) => s && isCode(s.room, 22) && isCode(s.token, 32) && !(s.endsAt > 0 && s.endsAt < Date.now()));
+}
+export function saveStops(stops) {
+  if (stops.length) saveAny(STOPS_KEY, stops);
+  else clearAny(STOPS_KEY);
+}
+
+function loadAny(key) {
+  if (memory.has(key)) return memory.get(key);
   try {
-    localStorage.removeItem(LIVE_KEY);
+    return JSON.parse(localStorage.getItem(key));
+  } catch {
+    return null;
+  }
+}
+function saveAny(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    memory.delete(key);
+  } catch {
+    memory.set(key, structuredClone(value));
+  }
+}
+function clearAny(key) {
+  memory.delete(key);
+  try {
+    localStorage.removeItem(key);
   } catch { /* nothing stored */ }
+}
+
+// The name shown to people you share live with. Never sent otherwise.
+const NAME_KEY = 'ping.name.v1';
+export function loadName() {
+  try {
+    return cleanText(localStorage.getItem(NAME_KEY), 20);
+  } catch {
+    return '';
+  }
+}
+export function saveName(name) {
+  try {
+    if (name) localStorage.setItem(NAME_KEY, name);
+    else localStorage.removeItem(NAME_KEY);
+  } catch { /* they can type it again */ }
 }
