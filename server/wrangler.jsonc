@@ -1,0 +1,13 @@
+{
+  "name": "ping-live",
+  "main": "src/index.js",
+  "compatibility_date": "2026-06-01",
+  // Websites allowed to use the service, separated by spaces.
+  "vars": { "ALLOWED_ORIGINS": "https://wsean5417-hub.github.io" },
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  // At most 60 connections a minute from one internet address.
+  "ratelimits": [{ "name": "CONNECT_LIMIT", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }],
+  // Don't record visits.
+  "observability": { "enabled": false }
+}
